@@ -1,4 +1,3 @@
-
 'use client';
 import { useState, useEffect } from 'react';
 import {
@@ -37,6 +36,7 @@ import { PresupuestoMensual, SettingsGlobal } from '@/lib/schemas';
 import { format, parse } from 'date-fns';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Terminal } from 'lucide-react';
+import { Skeleton } from '@/components/ui/skeleton';
 
 export default function VentasPage() {
   const [currentMonth, setCurrentMonth] = useState(format(new Date(), 'yyyy-MM'));
@@ -54,7 +54,6 @@ export default function VentasPage() {
         setSettings(docSnap.data() as SettingsGlobal);
         setSettingsFound(true);
       } else {
-        console.error("Global settings not found!");
         setSettings(null);
         setSettingsFound(false);
       }
@@ -64,6 +63,7 @@ export default function VentasPage() {
 
   // Fetch last 12 monthly budgets
   useEffect(() => {
+    setLoading(true);
     const budgetsQuery = query(
       collection(db, 'presupuestoMensual'),
       orderBy('yearMonth', 'desc'),
@@ -77,6 +77,9 @@ export default function VentasPage() {
       });
       setMonthlyBudgets(budgets);
       setLoading(false);
+    }, (error) => {
+        console.error("Error fetching monthly budgets: ", error);
+        setLoading(false);
     });
 
     return unsubscribe;
@@ -129,7 +132,6 @@ export default function VentasPage() {
       const presupuestoCompras = ventas * settings.porcentajeComprasSobreVentas;
       const usadoCompromisos = existingData.usadoCompromisos || 0;
       const usadoProyeccionCompras = existingData.usadoProyeccionCompras || 0;
-      // Note: toggle logic would need settings to be available here if we include it
       const disponibleCompras = presupuestoCompras - (usadoCompromisos + usadoProyeccionCompras);
 
       const dataToSave: Partial<PresupuestoMensual> = {
@@ -139,7 +141,7 @@ export default function VentasPage() {
         disponibleCompras,
         usadoCompromisos,
         usadoProyeccionCompras,
-        actualizadoAt: serverTimestamp() as any, // Firestore Admin Timestamp
+        actualizadoAt: serverTimestamp() as any,
       };
 
       await setDoc(budgetRef, dataToSave, { merge: true });
@@ -165,7 +167,7 @@ export default function VentasPage() {
   const formatMonth = (yearMonth: string) => {
     try {
       const date = parse(yearMonth, 'yyyy-MM', new Date());
-      return format(date, 'MMMM yyyy');
+      return format(date, 'MMMM yyyy', { locale: es });
     } catch (e) {
       return yearMonth;
     }
@@ -185,9 +187,9 @@ export default function VentasPage() {
             {!settingsFound && (
                <Alert variant="destructive">
                   <Terminal className="h-4 w-4" />
-                  <AlertTitle>Falta configuración</AlertTitle>
+                  <AlertTitle>Falta configuración global</AlertTitle>
                   <AlertDescription>
-                    No se encontraron las configuraciones globales. Por favor, ejecute el script de inicialización: <code className="font-mono bg-muted p-1 rounded">npm run seed</code>
+                    No se encontraron las configuraciones. Por favor, ejecute el script de inicialización para continuar: <code className="font-mono bg-muted p-1 rounded">npm run seed</code>
                   </AlertDescription>
               </Alert>
             )}
@@ -198,6 +200,7 @@ export default function VentasPage() {
                 type="month"
                 value={currentMonth}
                 onChange={(e) => setCurrentMonth(e.target.value)}
+                disabled={!settingsFound}
               />
             </div>
             <div className="space-y-2">
@@ -208,11 +211,12 @@ export default function VentasPage() {
                 placeholder="1500000"
                 value={ventasAmount}
                 onChange={(e) => setVentasAmount(e.target.value)}
+                disabled={!settingsFound}
               />
             </div>
           </CardContent>
           <CardFooter>
-            <Button onClick={handleSave} className="w-full" disabled={!settingsFound}>
+            <Button onClick={handleSave} className="w-full" disabled={!settingsFound || !ventasAmount}>
               Guardar Ventas
             </Button>
           </CardFooter>
@@ -239,12 +243,17 @@ export default function VentasPage() {
               </TableHeader>
               <TableBody>
                 {loading ? (
-                  <TableRow>
-                    <TableCell colSpan={4} className="text-center">Cargando...</TableCell>
-                  </TableRow>
+                  Array.from({ length: 5 }).map((_, index) => (
+                    <TableRow key={index}>
+                      <TableCell><Skeleton className="h-5 w-24" /></TableCell>
+                      <TableCell><Skeleton className="h-5 w-32 float-right" /></TableCell>
+                      <TableCell><Skeleton className="h-5 w-32 float-right" /></TableCell>
+                      <TableCell><Skeleton className="h-5 w-32 float-right" /></TableCell>
+                    </TableRow>
+                  ))
                 ) : monthlyBudgets.length > 0 ? (
                   monthlyBudgets.map((budget) => (
-                    <TableRow key={budget.yearMonth} onClick={() => setCurrentMonth(budget.yearMonth)} className="cursor-pointer">
+                    <TableRow key={budget.yearMonth} onClick={() => setCurrentMonth(budget.yearMonth)} className="cursor-pointer hover:bg-muted/50">
                       <TableCell className="font-medium capitalize">{formatMonth(budget.yearMonth)}</TableCell>
                       <TableCell className="text-right">{formatCurrency(budget.ventas)}</TableCell>
                       <TableCell className="text-right">{formatCurrency(budget.presupuestoCompras)}</TableCell>
@@ -253,7 +262,9 @@ export default function VentasPage() {
                   ))
                 ) : (
                   <TableRow>
-                    <TableCell colSpan={4} className="text-center">No hay datos de ventas mensuales.</TableCell>
+                    <TableCell colSpan={4} className="text-center h-24 text-muted-foreground">
+                      No hay datos de ventas mensuales.
+                    </TableCell>
                   </TableRow>
                 )}
               </TableBody>
