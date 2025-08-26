@@ -1,3 +1,5 @@
+'use client';
+import { useState, useEffect, useMemo } from 'react';
 import {
   Card,
   CardContent,
@@ -7,87 +9,346 @@ import {
 } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import {
+  startOfMonth,
+  endOfMonth,
+  format,
+  addMonths,
+  subMonths,
+} from 'date-fns';
+import { es } from 'date-fns/locale';
+import { ChevronLeft, ChevronRight, HelpCircle } from 'lucide-react';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import { db } from '@/lib/firebase-client';
+import {
+  collection,
+  query,
+  where,
+  onSnapshot,
+  Timestamp,
+  doc,
+} from 'firebase/firestore';
+import {
+  SettingsGlobal,
+  PresupuestoMensual,
+  CompromisoDiario,
+  Presupuesto,
+} from '@/lib/schemas';
+import { cn } from '@/lib/utils';
+import { Skeleton } from '@/components/ui/skeleton';
 
-export const runtime = 'nodejs';
-export const revalidate = 0;
-
-// Mock data
-const monthlyBudget = {
-  yearMonth: '2025-08',
-  ventas: 1250430,
-  presupuestoCompras: 875301, // 70% of sales
-  usadoCompromisos: 620150,
-  usadoProyeccionCompras: 150000,
-  disponibleCompras: 105151, // presupuesto - (compromisos + proyeccion)
+const formatCurrency = (value: number) => {
+  return `$${value.toLocaleString('es-AR', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  })}`;
 };
 
-const percentage = (monthlyBudget.usadoCompromisos + monthlyBudget.usadoProyeccionCompras) / monthlyBudget.presupuestoCompras * 100;
-
 export default function PresupuestoPage() {
-  return (
-    <div className="flex justify-center">
-      <Card className="w-full max-w-4xl">
-        <CardHeader>
-          <CardTitle>Presupuesto Mensual - Agosto 2025</CardTitle>
-          <CardDescription>
-            Calcula y controla tu presupuesto de compras basado en ventas y compromisos.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          {/* Sales Input */}
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="ventas">Ventas del Mes (Manual)</Label>
-              <Input id="ventas" type="number" defaultValue={monthlyBudget.ventas.toLocaleString('es-AR')} />
-            </div>
-            <div className="space-y-2">
-               <Label htmlFor="porcentaje">Porcentaje para Compras (%)</Label>
-               <Input id="porcentaje" type="number" defaultValue="70" />
-            </div>
-          </div>
-          
-          <div className="border-t pt-6 space-y-4">
-              {/* Calculated Budget */}
-              <div className="flex justify-between items-center">
-                  <span className="text-muted-foreground">Presupuesto de Compras (70% de Ventas)</span>
-                  <span className="font-bold text-lg">${monthlyBudget.presupuestoCompras.toLocaleString('es-AR')}</span>
-              </div>
-              
-               {/* Usage Breakdown */}
-              <div className="pl-4 border-l-2 space-y-2">
-                  <div className="flex justify-between items-center">
-                      <span className="text-muted-foreground">(-) Compromisos del Mes</span>
-                      <span className="font-medium">${monthlyBudget.usadoCompromisos.toLocaleString('es-AR')}</span>
-                  </div>
-                   <div className="flex justify-between items-center">
-                      <div className="flex items-center gap-2">
-                        <span className="text-muted-foreground">(-) Proyección de Compras</span>
-                        <Switch id="incluir-proyeccion" defaultChecked />
-                      </div>
-                      <span className="font-medium">${monthlyBudget.usadoProyeccionCompras.toLocaleString('es-AR')}</span>
-                  </div>
-              </div>
+  const [currentDate, setCurrentDate] = useState(new Date());
+  const [settings, setSettings] = useState<SettingsGlobal | null>(null);
+  const [presupuestoMensual, setPresupuestoMensual] =
+    useState<PresupuestoMensual | null>(null);
+  const [compromisosMes, setCompromisosMes] = useState(0);
+  const [comprasMes, setComprasMes] = useState(0);
+  const [includeOnlyAuthorized, setIncludeOnlyAuthorized] = useState(false);
+  const [loading, setLoading] = useState(true);
 
-              {/* Available Budget */}
-               <div className="flex justify-between items-center border-t pt-4">
-                  <span className="text-lg font-bold text-primary">Disponible para Compras</span>
-                  <span className="font-bold text-2xl text-primary">${monthlyBudget.disponibleCompras.toLocaleString('es-AR')}</span>
-              </div>
+  const yearMonth = format(currentDate, 'yyyy-MM');
+  const monthStart = startOfMonth(currentDate);
+  const monthEnd = endOfMonth(currentDate);
 
-              {/* Progress Bar */}
-              <div className="space-y-2">
-                <Progress value={percentage} />
-                <p className="text-sm text-center text-muted-foreground">
-                    Utilizado el {percentage.toFixed(2)}% del presupuesto de compras.
-                </p>
-              </div>
-          </div>
+  // Fetch settings
+  useEffect(() => {
+    const settingsRef = doc(db, 'settings', 'global');
+    const unsubscribe = onSnapshot(settingsRef, (docSnap) => {
+      if (docSnap.exists()) {
+        setSettings(docSnap.data() as SettingsGlobal);
+      } else {
+        setSettings(null); // Explicitly set to null if not found
+      }
+    });
+    return unsubscribe;
+  }, []);
 
-        </CardContent>
-      </Card>
+  // Fetch data for the selected month
+  useEffect(() => {
+    setLoading(true);
+
+    const unsubscribes: (() => void)[] = [];
+
+    // Presupuesto Mensual (Ventas)
+    const budgetRef = doc(db, 'presupuestoMensual', yearMonth);
+    unsubscribes.push(
+      onSnapshot(budgetRef, (docSnap) => {
+        if (docSnap.exists()) {
+          setPresupuestoMensual(
+            docSnap.data() as PresupuestoMensual
+          );
+        } else {
+          setPresupuestoMensual(null);
+        }
+      })
+    );
+
+    // Compromisos del Mes
+    const compromisosQuery = query(
+      collection(db, 'compromisosDiarios'),
+      where('dateTS', '>=', Timestamp.fromDate(monthStart)),
+      where('dateTS', '<=', Timestamp.fromDate(monthEnd))
+    );
+    unsubscribes.push(
+      onSnapshot(compromisosQuery, (snapshot) => {
+        const totalPlan = snapshot.docs.reduce(
+          (sum, doc) => sum + (doc.data() as CompromisoDiario).plan,
+          0
+        );
+        setCompromisosMes(totalPlan);
+      })
+    );
+
+    // Compras del Mes
+    let comprasQuery = query(
+      collection(db, 'presupuestos'),
+      where('fechaPedidoTS', '>=', Timestamp.fromDate(monthStart)),
+      where('fechaPedidoTS', '<=', Timestamp.fromDate(monthEnd))
+    );
+
+    if (includeOnlyAuthorized) {
+       comprasQuery = query(
+        collection(db, 'presupuestos'),
+        where('fechaPedidoTS', '>=', Timestamp.fromDate(monthStart)),
+        where('fechaPedidoTS', '<=', Timestamp.fromDate(monthEnd)),
+        where('autorizacion', 'in', ['AUTORIZADO', 'FACTURADO'])
+      );
+    }
+    
+    unsubscribes.push(
+      onSnapshot(comprasQuery, (snapshot) => {
+        const totalCompras = snapshot.docs.reduce(
+          (sum, doc) => sum + (doc.data() as Presupuesto).importeTotal,
+          0
+        );
+        setComprasMes(totalCompras);
+      })
+    );
+
+    Promise.all([
+      // poor man's loading state for multiple snapshots
+      new Promise(resolve => setTimeout(resolve, 1000))
+    ]).then(() => setLoading(false))
+
+
+    return () => unsubscribes.forEach((unsub) => unsub());
+  }, [yearMonth, includeOnlyAuthorized]);
+
+
+  const calculations = useMemo(() => {
+    const ventasMes = presupuestoMensual?.ventas || 0;
+    const porcentaje = settings?.porcentajeComprasSobreVentas || 0.8;
+    const presupuestoBruto = ventasMes * porcentaje;
+    const disponible = presupuestoBruto - compromisosMes;
+    const saldoFinal = disponible - comprasMes;
+    const porcentajeUsado =
+      presupuestoBruto > 0
+        ? ((presupuestoBruto - saldoFinal) / presupuestoBruto) * 100
+        : 0;
+
+    return {
+      ventasMes,
+      porcentaje,
+      presupuestoBruto,
+      disponible,
+      saldoFinal,
+      porcentajeUsado,
+    };
+  }, [presupuestoMensual, settings, compromisosMes, comprasMes]);
+
+  const {
+    ventasMes,
+    porcentaje,
+    presupuestoBruto,
+    disponible,
+    saldoFinal,
+    porcentajeUsado,
+  } = calculations;
+
+  const renderCalculationRow = (
+    label: string,
+    value: string,
+    tooltip: string,
+    isBold = false,
+    isPrimary = false
+  ) => (
+    <div className="flex items-center justify-between py-3 border-b border-dashed">
+      <div className="flex items-center gap-2">
+        <span
+          className={cn(
+            'text-muted-foreground',
+            isBold && 'font-semibold text-foreground',
+            isPrimary && 'text-primary'
+          )}
+        >
+          {label}
+        </span>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <HelpCircle className="h-4 w-4 text-muted-foreground/60 cursor-help" />
+          </TooltipTrigger>
+          <TooltipContent>
+            <p>{tooltip}</p>
+          </TooltipContent>
+        </Tooltip>
+      </div>
+      <span
+        className={cn(
+          'font-mono text-lg',
+          isBold && 'font-bold',
+          isPrimary && 'text-primary text-xl'
+        )}
+      >
+        {value}
+      </span>
     </div>
+  );
+
+  return (
+    <TooltipProvider>
+      <div className="flex justify-center">
+        <Card className="w-full max-w-4xl">
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle>Presupuesto Mensual</CardTitle>
+                <CardDescription>
+                  Cálculo automático basado en ventas, compromisos y compras.
+                </CardDescription>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={() => setCurrentDate(subMonths(currentDate, 1))}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <span className="text-lg font-medium w-48 text-center capitalize">
+                  {format(currentDate, 'MMMM yyyy', { locale: es })}
+                </span>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={() => setCurrentDate(addMonths(currentDate, 1))}
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            {loading ? (
+              <div className="space-y-4">
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-20 w-full" />
+              </div>
+            ) : (
+            <>
+              <div className="border-t pt-2 space-y-2">
+                {renderCalculationRow(
+                  'Ventas del Mes',
+                  formatCurrency(ventasMes),
+                  'Total de ventas cargadas para el mes seleccionado.'
+                )}
+                {renderCalculationRow(
+                  `% para Compras (${(porcentaje * 100).toFixed(0)}%)`,
+                  formatCurrency(presupuestoBruto),
+                  'Presupuesto bruto = Ventas × Porcentaje definido en Configuración.',
+                  true
+                )}
+                {renderCalculationRow(
+                  '(−) Compromisos del Mes',
+                  formatCurrency(compromisosMes),
+                  'Suma del "Plan" de todos los compromisos diarios del mes.'
+                )}
+                 <div className="flex items-center justify-between py-3 border-b">
+                     {renderCalculationRow(
+                        '= Disponible para Compras',
+                        formatCurrency(disponible),
+                        'Lo que queda del presupuesto después de cubrir los compromisos fijos.',
+                        true,
+                        true
+                    )}
+                 </div>
+                <div className="flex items-center justify-between py-3 border-b">
+                   <div className="flex items-center gap-2">
+                     <span className="text-muted-foreground">(−) Compras del Mes</span>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <HelpCircle className="h-4 w-4 text-muted-foreground/60 cursor-help" />
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          <p>Suma de todas las órdenes de compra del mes. Filtre para ver solo las autorizadas o facturadas.</p>
+                        </TooltipContent>
+                      </Tooltip>
+                   </div>
+                   <div className="flex items-center gap-4">
+                     <div className="flex items-center space-x-2">
+                        <Switch id="filter-compras" checked={includeOnlyAuthorized} onCheckedChange={setIncludeOnlyAuthorized} />
+                        <Label htmlFor="filter-compras" className="text-xs">Solo Autorizadas/Facturadas</Label>
+                      </div>
+                      <span className="font-mono text-lg">{formatCurrency(comprasMes)}</span>
+                   </div>
+                </div>
+
+                {renderCalculationRow(
+                  '= Saldo Final del Mes',
+                  formatCurrency(saldoFinal),
+                  'Disponible para Compras - Compras del Mes. Indica si estás dentro o fuera del presupuesto.',
+                  true,
+                  true
+                )}
+              </div>
+
+              <div className="space-y-3 pt-4">
+                <Progress
+                    value={porcentajeUsado}
+                    className={cn(
+                        porcentajeUsado > 100 && 'bg-red-200 [&>*]:bg-red-600',
+                        porcentajeUsado >= 80 && porcentajeUsado <= 100 && 'bg-amber-200 [&>*]:bg-amber-500'
+                    )}
+                />
+                <div className="flex justify-between text-sm font-medium">
+                  <span
+                     className={cn(
+                      'font-bold',
+                      saldoFinal > 0 ? 'text-emerald-600' : 'text-red-600'
+                    )}
+                  >
+                    {saldoFinal > 0
+                      ? `SOBRANTE: ${formatCurrency(saldoFinal)}`
+                      : `EXCEDIDO: ${formatCurrency(Math.abs(saldoFinal))}`}
+                  </span>
+                   <span className="text-muted-foreground">
+                    Utilizado {porcentajeUsado.toFixed(1)}% del Presupuesto Bruto
+                  </span>
+                </div>
+              </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </TooltipProvider>
   );
 }
