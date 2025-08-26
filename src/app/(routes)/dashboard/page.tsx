@@ -1,3 +1,4 @@
+'use client';
 import { CreditCard, DollarSign, TrendingUp, Wallet } from 'lucide-react';
 import {
   Card,
@@ -8,10 +9,6 @@ import {
 import dynamic from 'next/dynamic';
 
 const PaymentsBar = dynamic(() => import('@/components/charts/PaymentsBar.client'), { ssr: false });
-
-
-export const runtime = 'nodejs';
-export const revalidate = 0;
 
 
 const chartData = [
