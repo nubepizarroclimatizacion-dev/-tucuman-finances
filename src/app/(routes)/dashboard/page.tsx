@@ -1,4 +1,4 @@
-'use client';
+'use server';
 import { CreditCard, DollarSign, TrendingUp, Wallet } from 'lucide-react';
 import {
   Card,
@@ -6,9 +6,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import dynamic from 'next/dynamic';
-
-const PaymentsBar = dynamic(() => import('@/components/charts/PaymentsBar.client'), { ssr: false });
+import PaymentsBar from '@/components/charts/PaymentsBar.client';
 
 
 const chartData = [
@@ -20,7 +18,7 @@ const chartData = [
     { label: "Junio", total: 21400 },
 ];
 
-export default function DashboardPage() {
+export default async function DashboardPage() {
   return (
     <div className="flex flex-col gap-6">
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
