@@ -1,10 +1,9 @@
 // IMPORTANT: This file is server-only and should not be included in client-side code.
-import { initializeApp, getApps, cert } from 'firebase-admin/app';
+import 'server-only';
+import { initializeApp, getApps, cert, getApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
-// Create a .env.local file in your project root and add these variables.
-// Make sure to base64-encode your service account JSON before adding it.
-// e.g., `cat your-service-account-file.json | base64`
+// Option B from instructions: single base64-encoded service account key
 const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_BASE64
   ? JSON.parse(Buffer.from(process.env.FIREBASE_SERVICE_ACCOUNT_BASE64, 'base64').toString('ascii'))
   : undefined;

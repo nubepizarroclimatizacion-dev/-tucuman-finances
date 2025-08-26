@@ -1,5 +1,5 @@
 import { format as formatFn, parseISO } from 'date-fns';
-import { utcToZonedTime } from 'date-fns-tz';
+import { toZonedTime } from 'date-fns-tz';
 import { es } from 'date-fns/locale';
 
 const TIMEZONE = 'America/Argentina/Tucuman';
@@ -12,7 +12,7 @@ const TIMEZONE = 'America/Argentina/Tucuman';
  */
 export function atNoonLocal(date: Date | string): Date {
   const d = typeof date === 'string' ? parseISO(date) : date;
-  const zonedDate = utcToZonedTime(d, TIMEZONE);
+  const zonedDate = toZonedTime(d, TIMEZONE);
   zonedDate.setHours(12, 0, 0, 0);
   return zonedDate;
 }
@@ -23,7 +23,7 @@ export function atNoonLocal(date: Date | string): Date {
  * @returns A string in 'YYYY-MM-DD' format.
  */
 export function toLocalYmd(date: Date): string {
-  const zonedDate = utcToZonedTime(date, TIMEZONE);
+  const zonedDate = toZonedTime(date, TIMEZONE);
   return formatFn(zonedDate, 'yyyy-MM-dd', { timeZone: TIMEZONE });
 }
 
@@ -35,6 +35,6 @@ export function toLocalYmd(date: Date): string {
  */
 export function formatAR(date: Date | string, formatString = "dd 'de' MMMM, yyyy"): string {
   const d = typeof date === 'string' ? parseISO(date) : date;
-  const zonedDate = utcToZonedTime(d, TIMEZONE);
+  const zonedDate = toZonedTime(d, TIMEZONE);
   return formatFn(zonedDate, formatString, { locale: es, timeZone: TIMEZONE });
 }

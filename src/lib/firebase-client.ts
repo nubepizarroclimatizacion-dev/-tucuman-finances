@@ -1,10 +1,8 @@
-// IMPORTANT: This file is client-only.
 'use client';
 
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getFirestore, connectFirestoreEmulator, experimentalAutoDetectLongPolling } from 'firebase/firestore';
 
-// Create a .env.local file in your project root and add your Firebase config.
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
   authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
@@ -17,9 +15,14 @@ const firebaseConfig = {
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 const db = getFirestore(app);
 
-// Use experimentalAutoDetectLongPolling for environments where WebSocket is not available.
-// https://firebase.google.com/docs/firestore/manage-data/enable-offline#web-modular-api
-experimentalAutoDetectLongPolling(db);
+try {
+  // Use experimentalAutoDetectLongPolling for environments where WebSocket is not available.
+  // https://firebase.google.com/docs/firestore/manage-data/enable-offline#web-modular-api
+  experimentalAutoDetectLongPolling(db);
+} catch(e) {
+    console.error(e);
+}
+
 
 if (process.env.NODE_ENV === 'development') {
   try {
