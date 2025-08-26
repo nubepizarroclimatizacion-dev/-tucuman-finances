@@ -7,8 +7,8 @@ import { cn } from '@/lib/utils';
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans' });
 
 export const metadata: Metadata = {
-  title: 'Tucumán Finances',
-  description: 'Gestión de finanzas personales para Tucumán',
+  title: 'Gestión de Pagos',
+  description: 'Aplicación para la gestión de compras y proyección de pagos.',
 };
 
 export default function RootLayout({

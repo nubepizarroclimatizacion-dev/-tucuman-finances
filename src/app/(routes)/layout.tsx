@@ -5,11 +5,12 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   LayoutGrid,
-  PiggyBank,
   Settings,
   ShoppingCart,
   Wallet,
   CalendarCheck,
+  PiggyBank,
+  DollarSign,
 } from 'lucide-react';
 
 import {
@@ -24,12 +25,14 @@ import {
   SidebarTrigger,
 } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 
 const navItems = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutGrid },
+  { href: '/ventas', label: 'Ventas', icon: DollarSign },
   { href: '/compras', label: 'Compras', icon: ShoppingCart },
   { href: '/compromisos', label: 'Compromisos', icon: CalendarCheck },
-  { href: '/presupuesto-mensual', label: 'Presupuesto', icon: PiggyBank },
+  { href: '/presupuesto', label: 'Presupuesto', icon: PiggyBank },
   { href: '/configuracion', label: 'Configuración', icon: Settings },
 ];
 
@@ -43,7 +46,7 @@ function Nav() {
           <SidebarMenuItem key={item.href}>
             <SidebarMenuButton
               asChild
-              isActive={pathname === item.href}
+              isActive={pathname.startsWith(item.href)}
             >
               <Link href={item.href}>
                 <item.icon />
@@ -75,7 +78,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             <SidebarTrigger className="md:hidden" />
             <div className="flex-1">
                 <h1 className="text-lg font-semibold md:text-2xl">
-                    Tucumán Finances
+                    Gestión de Pagos
                 </h1>
             </div>
         </header>
