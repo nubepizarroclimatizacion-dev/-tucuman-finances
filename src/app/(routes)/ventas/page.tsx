@@ -34,7 +34,9 @@ import {
   getDoc,
 } from 'firebase/firestore';
 import { PresupuestoMensual, SettingsGlobal } from '@/lib/schemas';
-import { format, subMonths, parse } from 'date-fns';
+import { format, parse } from 'date-fns';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Terminal } from 'lucide-react';
 
 export default function VentasPage() {
   const [currentMonth, setCurrentMonth] = useState(format(new Date(), 'yyyy-MM'));
@@ -42,6 +44,7 @@ export default function VentasPage() {
   const [monthlyBudgets, setMonthlyBudgets] = useState<PresupuestoMensual[]>([]);
   const [settings, setSettings] = useState<SettingsGlobal | null>(null);
   const [loading, setLoading] = useState(true);
+  const [settingsFound, setSettingsFound] = useState(true);
 
   // Fetch settings
   useEffect(() => {
@@ -49,8 +52,11 @@ export default function VentasPage() {
     const unsubscribe = onSnapshot(settingsRef, (docSnap) => {
       if (docSnap.exists()) {
         setSettings(docSnap.data() as SettingsGlobal);
+        setSettingsFound(true);
       } else {
         console.error("Global settings not found!");
+        setSettings(null);
+        setSettingsFound(false);
       }
     });
     return unsubscribe;
@@ -87,7 +93,16 @@ export default function VentasPage() {
   }, [currentMonth, monthlyBudgets]);
 
   const handleSave = async () => {
-    if (!currentMonth || !ventasAmount || !settings) {
+    if (!settings) {
+      toast({
+        variant: 'destructive',
+        title: 'Error: Faltan las configuraciones',
+        description: 'No se pueden guardar las ventas sin las configuraciones globales. Ejecute el script de seed.',
+      });
+      return;
+    }
+    
+    if (!currentMonth || !ventasAmount) {
       toast({
         variant: 'destructive',
         title: 'Error de validación',
@@ -167,6 +182,15 @@ export default function VentasPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            {!settingsFound && (
+               <Alert variant="destructive">
+                  <Terminal className="h-4 w-4" />
+                  <AlertTitle>Falta configuración</AlertTitle>
+                  <AlertDescription>
+                    No se encontraron las configuraciones globales. Por favor, ejecute el script de inicialización: <code className="font-mono bg-muted p-1 rounded">npm run seed</code>
+                  </AlertDescription>
+              </Alert>
+            )}
             <div className="space-y-2">
               <Label htmlFor="month">Mes</Label>
               <Input
@@ -188,7 +212,7 @@ export default function VentasPage() {
             </div>
           </CardContent>
           <CardFooter>
-            <Button onClick={handleSave} className="w-full">
+            <Button onClick={handleSave} className="w-full" disabled={!settingsFound}>
               Guardar Ventas
             </Button>
           </CardFooter>
@@ -240,5 +264,3 @@ export default function VentasPage() {
     </div>
   );
 }
-
-    
