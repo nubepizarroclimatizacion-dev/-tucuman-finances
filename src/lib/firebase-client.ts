@@ -1,7 +1,7 @@
 'use client';
 
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getFirestore, connectFirestoreEmulator, experimentalAutoDetectLongPolling } from 'firebase/firestore';
+import { getFirestore, connectFirestoreEmulator, initializeFirestore } from 'firebase/firestore';
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -13,16 +13,11 @@ const firebaseConfig = {
 };
 
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
-const db = getFirestore(app);
 
-try {
-  // Use experimentalAutoDetectLongPolling for environments where WebSocket is not available.
-  // https://firebase.google.com/docs/firestore/manage-data/enable-offline#web-modular-api
-  experimentalAutoDetectLongPolling(db);
-} catch(e) {
-    console.error(e);
-}
-
+// Use initializeFirestore to enable long polling
+const db = initializeFirestore(app, {
+  experimentalAutoDetectLongPolling: true,
+});
 
 if (process.env.NODE_ENV === 'development') {
   try {
