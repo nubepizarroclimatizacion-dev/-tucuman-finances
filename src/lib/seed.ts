@@ -49,6 +49,7 @@ const settingsData = {
   etiquetaSemana: 'rango',
   porcentajeComprasSobreVentas: 0.7,
   timezone: 'America/Argentina/Tucuman',
+  presupuestoRestaPagadoEnVezDePlan: false,
   creadoAt: now,
   actualizadoAt: now,
 };

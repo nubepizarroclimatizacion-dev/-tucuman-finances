@@ -8,6 +8,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import PaymentsBar from '@/components/charts/PaymentsBar.client';
+import { cn } from '@/lib/utils';
 
 
 const chartData = [
@@ -19,7 +20,19 @@ const chartData = [
     { label: "Junio", total: 820000 },
 ];
 
+// This should come from a server-side fetch to compromisosDiarios
+const kpiData = {
+  pagosHoy: { plan: 45000, pagado: 0 },
+  pagos7dias: { plan: 180500, pagado: 25000 },
+  pagos30dias: { plan: 730800, pagado: 210200 },
+  pagosMesRealizados: 410200,
+  compromisosMes: { plan: 620150.20, pagado: 410200 },
+}
+
+
 export default async function DashboardPage() {
+  const gapHoy = kpiData.pagosHoy.plan - kpiData.pagosHoy.pagado;
+  
   return (
     <div className="flex flex-col gap-6">
       {/* KPIs */}
@@ -50,8 +63,8 @@ export default async function DashboardPage() {
             <Landmark className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">$620,150.20</div>
-            <p className="text-xs text-muted-foreground">Cheques, servicios, impuestos</p>
+            <div className="text-2xl font-bold">${kpiData.compromisosMes.plan.toLocaleString('es-AR')}</div>
+            <p className="text-xs text-muted-foreground">Total Planificado</p>
           </CardContent>
         </Card>
         <Card>
@@ -71,11 +84,16 @@ export default async function DashboardPage() {
          <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Pagos Hoy</CardTitle>
-            <AlertTriangle className="h-4 w-4 text-red-500" />
+            <AlertTriangle className={cn("h-4 w-4", gapHoy > 0 ? "text-red-500" : "text-muted-foreground")} />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">$45,000.00</div>
-            <p className="text-xs text-muted-foreground">2 compromisos vencen hoy</p>
+            <div className="text-2xl font-bold">${kpiData.pagosHoy.plan.toLocaleString('es-AR')}</div>
+            <p className="text-xs text-muted-foreground">
+              {gapHoy > 0 
+                ? `Quedan $${gapHoy.toLocaleString('es-AR')} por pagar`
+                : 'Día cumplido'
+              }
+            </p>
           </CardContent>
         </Card>
          <Card>
@@ -84,8 +102,8 @@ export default async function DashboardPage() {
             <CalendarClock className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">$180,500.00</div>
-            <p className="text-xs text-muted-foreground">5 compromisos</p>
+            <div className="text-2xl font-bold">${kpiData.pagos7dias.plan.toLocaleString('es-AR')}</div>
+            <p className="text-xs text-muted-foreground">Planificado</p>
           </CardContent>
         </Card>
         <Card>
@@ -94,17 +112,17 @@ export default async function DashboardPage() {
             <Clock className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">$730,800.00</div>
-            <p className="text-xs text-muted-foreground">12 compromisos + cuotas</p>
+            <div className="text-2xl font-bold">${kpiData.pagos30dias.plan.toLocaleString('es-AR')}</div>
+            <p className="text-xs text-muted-foreground">Planificado</p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Pagos del Mes</CardTitle>
+            <CardTitle className="text-sm font-medium">Pagos del Mes (Cumplido)</CardTitle>
             <CheckCircle className="h-4 w-4 text-green-600" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">$410,200.00</div>
+            <div className="text-2xl font-bold">${kpiData.compromisosMes.pagado.toLocaleString('es-AR')}</div>
             <p className="text-xs text-muted-foreground">Pagos ya realizados</p>
           </CardContent>
         </Card>
@@ -122,5 +140,3 @@ export default async function DashboardPage() {
     </div>
   );
 }
-
-    

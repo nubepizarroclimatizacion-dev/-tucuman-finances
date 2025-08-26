@@ -22,6 +22,8 @@ export const SettingsGlobalSchema = z.object({
   porcentajeComprasSobreVentas: z.number().min(0).max(1),
   /** The application's primary timezone. */
   timezone: z.string(),
+  /** If true, the budget subtracts what was paid; otherwise, it subtracts what was planned. */
+  presupuestoRestaPagadoEnVezDePlan: z.boolean().default(false),
   /** Timestamp of the document creation. */
   creadoAt: z.instanceof(Timestamp),
   /** Timestamp of the last document update. */
@@ -120,30 +122,22 @@ export const InstallmentSchema = z.object({
 export type Installment = z.infer<typeof InstallmentSchema>;
 
 /**
- * Represents a financial commitment (e.g., check, bill, tax).
- * Path: compromisos/{compromisoId}
+ * Represents daily financial commitments.
+ * Path: compromisosDiarios/{YYYY-MM-DD}
  */
-export const CompromisoSchema = z.object({
-  /** The account associated with the commitment. */
-  cuenta: z.string().optional(),
-  /** The supplier or entity for the payment. */
-  proveedor: z.string(),
-  /** The type of payment. */
-  tipoPago: z.enum(['cheque', 'transferencia', 'efectivo', 'servicio', 'impuesto', 'otro']),
-  /** The bank associated with the payment, if any. */
-  banco: z.string().optional(),
-  /** The check number, if applicable. */
-  nroCheque: z.string().optional(),
-  /** The amount of the commitment. */
-  importe: z.number().positive(),
-  /** The current status of the commitment. */
-  estado: z.enum(['pendiente', 'pagado']),
-  /** Timestamp of the due date, set to 12:00 local time. */
-  fechaVencTS: z.instanceof(Timestamp),
-  /** Local date string of the due date (YYYY-MM-DD). */
-  fechaVencLocal: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  /** General observations or notes. */
-  observaciones: z.string().optional(),
+export const CompromisoDiarioSchema = z.object({
+  /** The local date string (YYYY-MM-DD), also the document ID. */
+  dateLocal: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  /** Timestamp of the date, set to 12:00 local time. */
+  dateTS: z.instanceof(Timestamp),
+  /** The total amount planned to be paid on this day. */
+  plan: z.number().min(0).default(0),
+  /** The total amount actually paid on this day. */
+  pagado: z.number().min(0).default(0),
+  /** The start day of the week, denormalized from global settings for grouping. */
+  semanaInicio: z.string(),
+  /** The local date string of the start of the week (e.g., the preceding Saturday). */
+  weekStartLocal: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   /** UID of the user who created the document. */
   creadoPorUid: z.string(),
   /** UID of the user who last updated the document. */
@@ -153,7 +147,8 @@ export const CompromisoSchema = z.object({
   /** Timestamp of the last document update. */
   actualizadoAt: z.instanceof(Timestamp),
 });
-export type Compromiso = z.infer<typeof CompromisoSchema>;
+export type CompromisoDiario = z.infer<typeof CompromisoDiarioSchema>;
+
 
 /**
  * Represents the monthly budget overview.
