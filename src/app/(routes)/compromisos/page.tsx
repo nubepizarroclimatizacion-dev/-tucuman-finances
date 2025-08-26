@@ -16,7 +16,6 @@ import {
   format,
   addMonths,
   subMonths,
-  getDay,
   startOfWeek,
   endOfWeek,
 } from 'date-fns';
@@ -25,9 +24,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { db } from '@/lib/firebase-client';
 import { collection, doc, writeBatch, onSnapshot, query, where } from 'firebase/firestore';
-import { toast } from '@/hooks/use-toast';
+import { useToast } from '@/hooks/use-toast';
 
-// Simplified schema for local state
 type DailyCommitment = {
   id: string; // YYYY-MM-DD
   plan: number;
@@ -35,39 +33,52 @@ type DailyCommitment = {
 };
 
 const formatCurrency = (value: number | string | undefined) => {
-  const num = Number(value || 0);
-  return num.toLocaleString('es-AR');
+    const num = Number(value || 0);
+    if (isNaN(num)) return '';
+    return num.toLocaleString('es-AR');
 };
 
+
 const parseCurrency = (value: string) => {
-  return value.replace(/\./g, '').replace(/,/g, '.');
+  // Remove all characters except digits and a single comma for decimals
+  const sanitized = value.replace(/[^0-9,]/g, '').replace(',', '.');
+  return sanitized;
 };
+
 
 export default function CompromisosPage() {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [commitments, setCommitments] = useState<Record<string, DailyCommitment>>({});
   const [editedCommitments, setEditedCommitments] = useState<Record<string, DailyCommitment>>({});
   const [loading, setLoading] = useState(true);
+  const { toast } = useToast();
 
   const monthStart = startOfMonth(currentDate);
-  const monthEnd = endOfMonth(currentDate);
 
   useEffect(() => {
     setLoading(true);
     const yyyyMM = format(currentDate, 'yyyy-MM');
+    const firstDayOfMonth = `${yyyyMM}-01`;
+    const lastDayOfMonth = format(endOfMonth(currentDate), 'yyyy-MM-dd');
+
     const commitmentsQuery = query(
         collection(db, 'compromisosDiarios'),
-        where('dateLocal', '>=', `${yyyyMM}-01`),
-        where('dateLocal', '<=', `${yyyyMM}-31`)
+        where('dateLocal', '>=', firstDayOfMonth),
+        where('dateLocal', '<=', lastDayOfMonth)
     );
     
     const unsubscribe = onSnapshot(commitmentsQuery, (snapshot) => {
         const fetchedData: Record<string, DailyCommitment> = {};
         snapshot.forEach((doc) => {
-            fetchedData[doc.id] = { id: doc.id, ...doc.data() } as DailyCommitment;
+            const data = doc.data();
+            fetchedData[doc.id] = { 
+                id: doc.id, 
+                plan: data.plan || 0, 
+                pagado: data.pagado || 0 
+            };
         });
         setCommitments(fetchedData);
-        setEditedCommitments({}); // Clear edits on new data fetch
+        setEditedCommitments({});
         setLoading(false);
     }, (error) => {
         console.error("Error fetching commitments: ", error);
@@ -76,11 +87,10 @@ export default function CompromisosPage() {
     });
 
     return () => unsubscribe();
-  }, [currentDate]);
+  }, [currentDate, toast]);
 
   const weeksInMonth = useMemo(() => {
-    // Weeks start on Saturday (6)
-    const weekOptions = { weekStartsOn: 6 as const };
+    const weekOptions = { weekStartsOn: 6 as const }; // Saturday
     const firstDayOfMonth = startOfMonth(currentDate);
     const lastDayOfMonth = endOfMonth(currentDate);
 
@@ -107,7 +117,7 @@ export default function CompromisosPage() {
       [dateKey]: { ...currentEdited, [field]: numericValue }
     }));
   };
-
+  
   const handleSaveChanges = async () => {
     if (Object.keys(editedCommitments).length === 0) {
       toast({ title: "No hay cambios", description: "No hay nada que guardar." });
@@ -116,14 +126,13 @@ export default function CompromisosPage() {
 
     const batch = writeBatch(db);
     Object.values(editedCommitments).forEach(commit => {
-        // TODO: Add full data model fields like dateTS, weekStartLocal, etc.
         const ref = doc(db, 'compromisosDiarios', commit.id);
+        const { id, ...dataToSave } = commit;
         batch.set(ref, { 
+            ...dataToSave,
             dateLocal: commit.id,
-            plan: commit.plan,
-            pagado: commit.pagado,
-            // Should be filled with proper server-side logic in a function
-            // to add other fields like dateTS, weekStartLocal, timestamps etc.
+            // In a real app, a Cloud Function would enrich this with more data
+            // like dateTS, weekStartLocal, etc.
          }, { merge: true });
     });
 
@@ -136,9 +145,10 @@ export default function CompromisosPage() {
         toast({ title: "Error al guardar", description: "No se pudieron guardar los cambios.", variant: "destructive" });
     }
   };
-
+  
   const getWeekTotals = (week: Date[]) => {
     return week.reduce((totals, day) => {
+      if (format(day, 'M') !== format(currentDate, 'M')) return totals;
       const dateKey = format(day, 'yyyy-MM-dd');
       const data = editedCommitments[dateKey] ?? commitments[dateKey] ?? { plan: 0, pagado: 0 };
       totals.plan += data.plan;
@@ -150,7 +160,7 @@ export default function CompromisosPage() {
   const getMonthTotals = () => {
      const allDays = weeksInMonth.flat();
      return allDays.reduce((totals, day) => {
-      if (format(day, 'yyyy-MM') !== format(currentDate, 'yyyy-MM')) return totals;
+      if (format(day, 'M') !== format(currentDate, 'M')) return totals;
       const dateKey = format(day, 'yyyy-MM-dd');
       const data = editedCommitments[dateKey] ?? commitments[dateKey] ?? { plan: 0, pagado: 0 };
       totals.plan += data.plan;
@@ -161,6 +171,8 @@ export default function CompromisosPage() {
 
   const monthTotals = getMonthTotals();
 
+  const isChanged = Object.keys(editedCommitments).length > 0;
+
   return (
     <Card>
       <CardHeader>
@@ -168,7 +180,7 @@ export default function CompromisosPage() {
           <div>
             <CardTitle>Compromisos de Pago Diarios</CardTitle>
             <CardDescription>
-              Ingrese el total planificado y pagado por día.
+              Ingrese el total planificado y pagado por día para el mes de {format(currentDate, 'MMMM yyyy', { locale: es })}.
             </CardDescription>
           </div>
           <div className="flex items-center gap-4">
@@ -183,8 +195,8 @@ export default function CompromisosPage() {
                     <ChevronRight className="h-4 w-4" />
                 </Button>
             </div>
-            <Button onClick={handleSaveChanges} disabled={Object.keys(editedCommitments).length === 0}>
-                Guardar Cambios
+            <Button onClick={handleSaveChanges} disabled={!isChanged}>
+                {isChanged ? 'Guardar Cambios' : 'Guardado'}
             </Button>
           </div>
         </div>
@@ -194,48 +206,60 @@ export default function CompromisosPage() {
              <div className="text-center p-8">Cargando...</div>
         ) : (
             <div className="space-y-6">
-                 {/* Weekday Headers */}
                 <div className="grid grid-cols-7 gap-2 text-center font-semibold text-muted-foreground">
-                    {['Sáb', 'Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie'].map(d => <div key={d}>{d}</div>)}
+                    {['Sábado', 'Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'].map(d => <div key={d}>{d}</div>)}
                 </div>
 
-                {/* Weeks Grid */}
                 <div className="space-y-4">
                 {weeksInMonth.map((week, weekIndex) => {
                     const weekTotals = getWeekTotals(week);
                     const weekGap = weekTotals.plan - weekTotals.pagado;
                     return (
-                        <div key={weekIndex} className="grid grid-cols-8 gap-2 items-start">
-                            {week.map((day, dayIndex) => {
+                        <div key={weekIndex} className="grid grid-cols-[repeat(7,1fr)_minmax(150px,1fr)] gap-2 items-start">
+                            {week.map((day) => {
                                 const dateKey = format(day, 'yyyy-MM-dd');
                                 const isCurrentMonth = format(day, 'M') === format(currentDate, 'M');
                                 const data = editedCommitments[dateKey] ?? commitments[dateKey];
+                                const plan = data?.plan ?? 0;
+                                const pagado = data?.pagado ?? 0;
+
+                                const dayStatusBorder = !isCurrentMonth ? 'border-transparent'
+                                    : editedCommitments[dateKey] ? 'border-primary'
+                                    : pagado > 0 && pagado >= plan ? 'border-emerald-300'
+                                    : pagado > 0 ? 'border-amber-300'
+                                    : plan > 0 ? 'border-rose-300'
+                                    : 'border-slate-200';
+
                                 return (
                                     <div
                                         key={dateKey}
                                         className={cn(
-                                            'p-2 rounded-lg border space-y-2',
-                                            isCurrentMonth ? 'bg-card' : 'bg-muted/50',
-                                            editedCommitments[dateKey] ? 'border-primary' : 'border-border'
+                                            'p-2 rounded-lg border-2 space-y-2 transition-all',
+                                            isCurrentMonth ? 'bg-card' : 'bg-muted/40',
+                                            dayStatusBorder
                                         )}
                                     >
-                                        <div className={cn("font-bold", isCurrentMonth ? "text-foreground" : "text-muted-foreground")}>
+                                        <div className={cn("font-bold text-lg", isCurrentMonth ? "text-foreground" : "text-muted-foreground")}>
                                             {format(day, 'd')}
                                         </div>
                                         <div className="space-y-1">
                                             <Input
                                                 type="text"
+                                                aria-label={`Plan del ${format(day, 'd MMMM')}`}
                                                 placeholder="Plan"
                                                 className="h-8 text-xs"
                                                 value={data?.plan > 0 ? formatCurrency(data.plan) : ''}
+                                                onFocus={(e) => e.target.select()}
                                                 onChange={(e) => handleInputChange(day, 'plan', e.target.value)}
                                                 disabled={!isCurrentMonth}
                                             />
                                             <Input
                                                 type="text"
+                                                aria-label={`Pagado del ${format(day, 'd MMMM')}`}
                                                 placeholder="Pagado"
                                                 className="h-8 text-xs"
                                                 value={data?.pagado > 0 ? formatCurrency(data.pagado) : ''}
+                                                onFocus={(e) => e.target.select()}
                                                 onChange={(e) => handleInputChange(day, 'pagado', e.target.value)}
                                                 disabled={!isCurrentMonth}
                                             />
@@ -243,21 +267,20 @@ export default function CompromisosPage() {
                                     </div>
                                 );
                             })}
-                             {/* Week Totals */}
-                            <div className="p-2 rounded-lg bg-secondary text-secondary-foreground space-y-2 text-sm">
+                            <div className="p-2 rounded-lg bg-secondary text-secondary-foreground space-y-2 text-sm sticky top-0">
                                 <div className="font-bold text-center">Total Semana</div>
                                 <div>
                                     <div className="font-medium">Plan:</div>
-                                    <div className="font-mono text-right">{formatCurrency(weekTotals.plan)}</div>
+                                    <div className="font-mono text-right text-base">${formatCurrency(weekTotals.plan)}</div>
                                 </div>
                                 <div>
                                     <div className="font-medium">Pagado:</div>
-                                    <div className="font-mono text-right">{formatCurrency(weekTotals.pagado)}</div>
+                                    <div className="font-mono text-right text-base">${formatCurrency(weekTotals.pagado)}</div>
                                 </div>
                                 <div>
                                     <div className="font-medium">Gap:</div>
-                                    <div className={cn("font-mono text-right font-bold", weekGap > 0 ? 'text-destructive-foreground' : '')}>
-                                        {formatCurrency(weekGap)}
+                                    <div className={cn("font-mono text-right font-bold text-base", weekGap > 0 ? 'text-destructive' : weekGap < 0 ? 'text-blue-500' : '')}>
+                                        ${formatCurrency(weekGap)}
                                     </div>
                                 </div>
                             </div>
@@ -265,21 +288,20 @@ export default function CompromisosPage() {
                     )
                 })}
                 </div>
-                {/* Monthly Totals */}
                 <div className="mt-6 border-t pt-4 flex justify-end">
-                    <div className="flex gap-8 font-bold text-lg">
+                    <div className="flex gap-8 font-bold text-lg bg-slate-100 p-4 rounded-lg">
                         <div>
                             <span>Plan del Mes: </span>
-                            <span className="font-mono">{formatCurrency(monthTotals.plan)}</span>
+                            <span className="font-mono">${formatCurrency(monthTotals.plan)}</span>
                         </div>
                          <div>
                             <span>Pagado del Mes: </span>
-                            <span className="font-mono">{formatCurrency(monthTotals.pagado)}</span>
+                            <span className="font-mono">${formatCurrency(monthTotals.pagado)}</span>
                         </div>
                          <div>
                             <span>Gap del Mes: </span>
                             <span className={cn("font-mono", (monthTotals.plan - monthTotals.pagado) > 0 ? 'text-destructive' : 'text-primary')}>
-                                {formatCurrency(monthTotals.plan - monthTotals.pagado)}
+                                ${formatCurrency(monthTotals.plan - monthTotals.pagado)}
                             </span>
                         </div>
                     </div>
@@ -290,3 +312,5 @@ export default function CompromisosPage() {
     </Card>
   );
 }
+
+    
