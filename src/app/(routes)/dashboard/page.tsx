@@ -1,38 +1,27 @@
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { CreditCard, DollarSign, TrendingUp, Wallet } from 'lucide-react';
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
-import { CreditCard, DollarSign, TrendingUp, Wallet } from 'lucide-react';
+import dynamic from 'next/dynamic';
+
+const PaymentsBar = dynamic(() => import('@/components/charts/PaymentsBar.client'), { ssr: false });
+
 
 export const runtime = 'nodejs';
 export const revalidate = 0;
 
-const chartData = [
-  { month: 'Enero', gastos: 18600 },
-  { month: 'Febrero', gastos: 30500 },
-  { month: 'Marzo', gastos: 23700 },
-  { month: 'Abril', gastos: 27300 },
-  { month: 'Mayo', gastos: 20900 },
-  { month: 'Junio', gastos: 21400 },
-];
 
-const chartConfig = {
-  gastos: {
-    label: 'Gastos',
-    color: 'hsl(var(--primary))',
-  },
-};
+const chartData = [
+    { label: "Enero", total: 18600 },
+    { label: "Febrero", total: 30500 },
+    { label: "Marzo", total: 23700 },
+    { label: "Abril", total: 27300 },
+    { label: "Mayo", total: 20900 },
+    { label: "Junio", total: 21400 },
+];
 
 export default function DashboardPage() {
   return (
@@ -85,30 +74,7 @@ export default function DashboardPage() {
           <CardTitle>Actividad Mensual</CardTitle>
         </CardHeader>
         <CardContent className="pl-2">
-          <ChartContainer config={chartConfig} className="h-[350px] w-full">
-            <ResponsiveContainer>
-              <BarChart data={chartData} margin={{ top: 20, right: 20, bottom: 20, left: 20 }}>
-                <CartesianGrid vertical={false} />
-                <XAxis
-                  dataKey="month"
-                  tickLine={false}
-                  tickMargin={10}
-                  axisLine={false}
-                />
-                 <YAxis
-                  tickLine={false}
-                  axisLine={false}
-                  tickMargin={10}
-                  tickFormatter={(value) => `$${value / 1000}k`}
-                />
-                <ChartTooltip
-                  cursor={false}
-                  content={<ChartTooltipContent indicator="dot" />}
-                />
-                <Bar dataKey="gastos" fill="var(--color-gastos)" radius={8} />
-              </BarChart>
-            </ResponsiveContainer>
-          </ChartContainer>
+           <PaymentsBar data={chartData} />
         </CardContent>
       </Card>
     </div>
