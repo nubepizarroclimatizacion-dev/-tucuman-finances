@@ -4,6 +4,7 @@ import { useState, useCallback } from 'react';
 import useSWR from 'swr';
 import { useToast } from './use-toast';
 import { PresupuestoMensual } from '@/lib/schemas';
+import { ymToId } from '@/lib/utils/ids';
 
 const fetcher = async (url: string) => {
   const res = await fetch(url);
@@ -27,7 +28,7 @@ export function useVentas() {
       const res = await fetch('/api/ventas', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ym, ventas }),
+        body: JSON.stringify({ ym: ymToId(ym), ventas }),
       });
 
       if (!res.ok) {

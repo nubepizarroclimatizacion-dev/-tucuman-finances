@@ -26,10 +26,12 @@ import { format, parse } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { PresupuestoMensual } from '@/lib/schemas';
+import { formatMoneyEs, parseMoneyLoose } from '@/utils/money';
 
 
 export default function VentasPage() {
   const [currentMonth, setCurrentMonth] = useState(format(new Date(), 'yyyy-MM'));
+  // Use a string state to hold the raw input value
   const [ventasInput, setVentasInput] = useState('');
   
   const {
@@ -45,24 +47,20 @@ export default function VentasPage() {
   useEffect(() => {
     // Find the budget for the current selected month from the loaded list
     const currentBudget = last12Budgets.find(b => b.yearMonth === currentMonth);
-    if (currentBudget) {
-      setVentasInput(currentBudget.ventas?.toString() || '');
+    if (currentBudget?.ventas) {
+      // Format the number for display, but keep the underlying state as a string
+      setVentasInput(formatMoneyEs(currentBudget.ventas));
     } else {
       setVentasInput('');
     }
   }, [currentMonth, last12Budgets]);
 
   const handleSave = async () => {
-    const amount = parseFloat(ventasInput);
-    if (isNaN(amount) || amount < 0) return;
+    const amount = parseMoneyLoose(ventasInput);
+    if (amount <= 0) return;
     await saveVentas(currentMonth, amount);
   };
   
-  const formatCurrency = (value: number | undefined) => {
-    if (typeof value !== 'number') return '$0';
-    return `$${value.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-  };
-
   const formatMonth = (yearMonth: string) => {
     try {
       const date = parse(yearMonth, 'yyyy-MM', new Date());
@@ -74,8 +72,11 @@ export default function VentasPage() {
   
   const handleRowClick = (budget: PresupuestoMensual) => {
     setCurrentMonth(budget.yearMonth);
-    setVentasInput(budget.ventas?.toString() || '');
   }
+
+  // Client-side validation for the save button
+  const isValidForSave = parseMoneyLoose(ventasInput) > 0 && !!currentMonth;
+
 
   return (
     <div className="grid gap-6 md:grid-cols-3">
@@ -101,16 +102,27 @@ export default function VentasPage() {
               <Label htmlFor="amount">Ventas del Mes</Label>
               <Input
                 id="amount"
-                type="number"
-                placeholder="1500000"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9.,]*"
+                autoComplete="off"
+                placeholder="1.500.000"
                 value={ventasInput}
                 onChange={(e) => setVentasInput(e.target.value)}
+                onBlur={(e) => setVentasInput(formatMoneyEs(parseMoneyLoose(e.target.value)))}
+                onFocus={(e) => setVentasInput(parseMoneyLoose(e.target.value).toString())}
                 disabled={isSaving}
+                aria-invalid={!isValidForSave}
               />
+               {!isValidForSave && (
+                <p className="text-xs text-muted-foreground">
+                  Ingrese un número entero (sin $).
+                </p>
+              )}
             </div>
           </CardContent>
           <CardFooter>
-            <Button onClick={handleSave} className="w-full" disabled={!ventasInput || isSaving}>
+            <Button onClick={handleSave} className="w-full" disabled={!isValidForSave || isSaving}>
               {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {isSaving ? 'Guardando...' : 'Guardar Ventas'}
             </Button>
@@ -158,8 +170,8 @@ export default function VentasPage() {
                   last12Budgets.map((budget) => (
                     <TableRow key={budget.yearMonth} onClick={() => handleRowClick(budget)} className="cursor-pointer hover:bg-muted/50">
                       <TableCell className="font-medium capitalize">{formatMonth(budget.yearMonth)}</TableCell>
-                      <TableCell className="text-right">{formatCurrency(budget.ventas)}</TableCell>
-                      <TableCell className="text-right font-bold text-primary">{formatCurrency(budget.presupuestoCompras)}</TableCell>
+                      <TableCell className="text-right">{formatMoneyEs(budget.ventas)}</TableCell>
+                      <TableCell className="text-right font-bold text-primary">{formatMoneyEs(budget.presupuestoCompras)}</TableCell>
                     </TableRow>
                   ))
                 ) : (
