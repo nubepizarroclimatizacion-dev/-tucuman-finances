@@ -24,6 +24,9 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  devServer: {
+    allowedHosts: ['https://*.cluster-lqzyk3r5hzdcaqv6zwm7wv6pwa.cloudworkstations.dev'],
+  }
 };
 
 export default nextConfig;
