@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import {
   Card,
   CardContent,
@@ -23,8 +23,9 @@ import { es } from 'date-fns/locale';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { db } from '@/lib/firebase-client';
-import { collection, doc, writeBatch, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, writeBatch, query, where } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
+import { safeOnSnapshot } from '@/lib/realtime/safe-on-snapshot';
 
 type DailyCommitment = {
   id: string; // YYYY-MM-DD
@@ -55,6 +56,30 @@ export default function CompromisosPage() {
 
   const monthStart = startOfMonth(currentDate);
 
+  // This will be called by safeOnSnapshot
+  const handleSnapshot = (snapshot: any) => {
+    const fetchedData: Record<string, DailyCommitment> = {};
+    snapshot.forEach((doc: any) => {
+        const data = doc.data();
+        fetchedData[doc.id] = { 
+            id: doc.id, 
+            plan: data.plan || 0, 
+            pagado: data.pagado || 0 
+        };
+    });
+    setCommitments(fetchedData);
+    setEditedCommitments({});
+    setLoading(false);
+  };
+  
+  // This will be called by safeOnSnapshot
+  const handleError = (error: Error) => {
+      console.error("Error fetching commitments: ", error);
+      toast({ title: "Error al cargar datos", description: "No se pudieron obtener los compromisos.", variant: "destructive" });
+      setLoading(false);
+  };
+
+  
   useEffect(() => {
     setLoading(true);
     const yyyyMM = format(currentDate, 'yyyy-MM');
@@ -67,27 +92,14 @@ export default function CompromisosPage() {
         where('dateLocal', '<=', lastDayOfMonth)
     );
     
-    const unsubscribe = onSnapshot(commitmentsQuery, (snapshot) => {
-        const fetchedData: Record<string, DailyCommitment> = {};
-        snapshot.forEach((doc) => {
-            const data = doc.data();
-            fetchedData[doc.id] = { 
-                id: doc.id, 
-                plan: data.plan || 0, 
-                pagado: data.pagado || 0 
-            };
-        });
-        setCommitments(fetchedData);
-        setEditedCommitments({});
-        setLoading(false);
-    }, (error) => {
-        console.error("Error fetching commitments: ", error);
-        toast({ title: "Error al cargar datos", description: "No se pudieron obtener los compromisos.", variant: "destructive" });
-        setLoading(false);
-    });
+    // Use the safeOnSnapshot wrapper
+    const unsubscribe = safeOnSnapshot(commitmentsQuery, handleSnapshot, handleError);
 
-    return () => unsubscribe();
+    return () => {
+      if (unsubscribe) unsubscribe();
+    }
   }, [currentDate, toast]);
+
 
   const weeksInMonth = useMemo(() => {
     const weekOptions = { weekStartsOn: 6 as const }; // Saturday

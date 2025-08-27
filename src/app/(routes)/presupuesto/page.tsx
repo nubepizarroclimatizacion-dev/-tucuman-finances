@@ -31,10 +31,10 @@ import {
   collection,
   query,
   where,
-  onSnapshot,
   Timestamp,
   doc,
 } from 'firebase/firestore';
+import { safeOnSnapshot } from '@/lib/realtime/safe-on-snapshot';
 import {
   SettingsGlobal,
   PresupuestoMensual,
@@ -68,7 +68,7 @@ export default function PresupuestoPage() {
   // Fetch settings
   useEffect(() => {
     const settingsRef = doc(db, 'settings', 'global');
-    const unsubscribe = onSnapshot(settingsRef, (docSnap) => {
+    const unsubscribe = safeOnSnapshot(settingsRef, (docSnap) => {
       if (docSnap.exists()) {
         setSettings(docSnap.data() as SettingsGlobal);
       } else {
@@ -81,17 +81,14 @@ export default function PresupuestoPage() {
   // Fetch data for the selected month
   useEffect(() => {
     setLoading(true);
-
     const unsubscribes: (() => void)[] = [];
 
     // Presupuesto Mensual (Ventas)
     const budgetRef = doc(db, 'presupuestoMensual', yearMonth);
     unsubscribes.push(
-      onSnapshot(budgetRef, (docSnap) => {
+      safeOnSnapshot(budgetRef, (docSnap) => {
         if (docSnap.exists()) {
-          setPresupuestoMensual(
-            docSnap.data() as PresupuestoMensual
-          );
+          setPresupuestoMensual(docSnap.data() as PresupuestoMensual);
         } else {
           setPresupuestoMensual(null);
         }
@@ -105,7 +102,7 @@ export default function PresupuestoPage() {
       where('dateTS', '<=', Timestamp.fromDate(monthEnd))
     );
     unsubscribes.push(
-      onSnapshot(compromisosQuery, (snapshot) => {
+      safeOnSnapshot(compromisosQuery, (snapshot) => {
         const totalPlan = snapshot.docs.reduce(
           (sum, doc) => sum + (doc.data() as CompromisoDiario).plan,
           0
@@ -115,23 +112,23 @@ export default function PresupuestoPage() {
     );
 
     // Compras del Mes
-    let comprasQuery = query(
-      collection(db, 'presupuestos'),
-      where('fechaPedidoTS', '>=', Timestamp.fromDate(monthStart)),
-      where('fechaPedidoTS', '<=', Timestamp.fromDate(monthEnd))
-    );
-
+    let comprasQuery;
     if (includeOnlyAuthorized) {
-       comprasQuery = query(
+      comprasQuery = query(
         collection(db, 'presupuestos'),
         where('fechaPedidoTS', '>=', Timestamp.fromDate(monthStart)),
         where('fechaPedidoTS', '<=', Timestamp.fromDate(monthEnd)),
         where('autorizacion', 'in', ['AUTORIZADO', 'FACTURADO'])
       );
+    } else {
+      comprasQuery = query(
+        collection(db, 'presupuestos'),
+        where('fechaPedidoTS', '>=', Timestamp.fromDate(monthStart)),
+        where('fechaPedidoTS', '<=', Timestamp.fromDate(monthEnd))
+      );
     }
-    
     unsubscribes.push(
-      onSnapshot(comprasQuery, (snapshot) => {
+      safeOnSnapshot(comprasQuery, (snapshot) => {
         const totalCompras = snapshot.docs.reduce(
           (sum, doc) => sum + (doc.data() as Presupuesto).importeTotal,
           0
@@ -140,15 +137,11 @@ export default function PresupuestoPage() {
       })
     );
 
-    Promise.all([
-      // poor man's loading state for multiple snapshots
-      new Promise(resolve => setTimeout(resolve, 1000))
-    ]).then(() => setLoading(false))
+    Promise.all([new Promise(resolve => setTimeout(resolve, 1000))])
+           .then(() => setLoading(false));
 
-
-    return () => unsubscribes.forEach((unsub) => unsub());
+    return () => unsubscribes.forEach((unsub) => unsub && unsub());
   }, [yearMonth, includeOnlyAuthorized, monthStart, monthEnd]);
-
 
   const calculations = useMemo(() => {
     const ventasMes = presupuestoMensual?.ventas || 0;
@@ -352,3 +345,5 @@ export default function PresupuestoPage() {
     </TooltipProvider>
   );
 }
+
+    

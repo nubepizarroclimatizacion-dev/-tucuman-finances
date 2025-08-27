@@ -25,13 +25,13 @@ import {
   collection,
   doc,
   setDoc,
-  onSnapshot,
   query,
   orderBy,
   limit,
   serverTimestamp,
   getDoc,
 } from 'firebase/firestore';
+import { safeOnSnapshot } from '@/lib/realtime/safe-on-snapshot';
 import { PresupuestoMensual, SettingsGlobal } from '@/lib/schemas';
 import { format, parse } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -50,7 +50,7 @@ export default function VentasPage() {
   // Fetch settings
   useEffect(() => {
     const settingsRef = doc(db, 'settings', 'global');
-    const unsubscribe = onSnapshot(settingsRef, (docSnap) => {
+    const unsubscribe = safeOnSnapshot(settingsRef, (docSnap) => {
       if (docSnap.exists()) {
         setSettings(docSnap.data() as SettingsGlobal);
         setSettingsFound(true);
@@ -58,6 +58,10 @@ export default function VentasPage() {
         setSettings(null);
         setSettingsFound(false);
       }
+    }, (error) => {
+      console.error("Error fetching settings, using defaults.", error);
+      setSettings(null);
+      setSettingsFound(false);
     });
     return unsubscribe;
   }, []);
@@ -71,7 +75,7 @@ export default function VentasPage() {
       limit(12)
     );
 
-    const unsubscribe = onSnapshot(budgetsQuery, (snapshot) => {
+    const unsubscribe = safeOnSnapshot(budgetsQuery, (snapshot) => {
       const budgets: PresupuestoMensual[] = [];
       snapshot.forEach((doc) => {
         budgets.push({ yearMonth: doc.id, ...doc.data() } as PresupuestoMensual);
@@ -97,15 +101,8 @@ export default function VentasPage() {
   }, [currentMonth, monthlyBudgets]);
 
   const handleSave = async () => {
-    if (!settings) {
-      toast({
-        variant: 'destructive',
-        title: 'Error: Faltan las configuraciones',
-        description: 'No se pueden guardar las ventas sin las configuraciones globales. Ejecute el script de seed.',
-      });
-      return;
-    }
-    
+    const effectiveSettings = settings || { porcentajeComprasSobreVentas: 0.8 };
+
     if (!currentMonth || !ventasAmount) {
       toast({
         variant: 'destructive',
@@ -130,7 +127,7 @@ export default function VentasPage() {
       const existingDoc = await getDoc(budgetRef);
       const existingData = existingDoc.exists() ? existingDoc.data() : {};
 
-      const presupuestoCompras = ventas * settings.porcentajeComprasSobreVentas;
+      const presupuestoCompras = ventas * effectiveSettings.porcentajeComprasSobreVentas;
       const usadoCompromisos = existingData.usadoCompromisos || 0;
       const usadoProyeccionCompras = existingData.usadoProyeccionCompras || 0;
       const disponibleCompras = presupuestoCompras - (usadoCompromisos + usadoProyeccionCompras);
@@ -173,6 +170,24 @@ export default function VentasPage() {
       return yearMonth;
     }
   };
+  
+  const handleSeed = async () => {
+    try {
+      const response = await fetch('/api/seed-settings', { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Failed to seed');
+      toast({
+        title: "Configuración Creada",
+        description: "La configuración global ha sido inicializada.",
+      });
+    } catch (error: any) {
+      toast({
+        variant: "destructive",
+        title: "Error al Inicializar",
+        description: error.message,
+      });
+    }
+  };
 
   return (
     <div className="grid gap-6 md:grid-cols-3">
@@ -190,7 +205,10 @@ export default function VentasPage() {
                   <Terminal className="h-4 w-4" />
                   <AlertTitle>Falta configuración global</AlertTitle>
                   <AlertDescription>
-                    No se encontraron las configuraciones. Por favor, ejecute el script de inicialización para continuar: <code className="font-mono bg-muted p-1 rounded">npm run seed</code>
+                    No se encontraron las configuraciones. 
+                    <Button variant="link" className="p-0 h-auto ml-1" onClick={handleSeed}>
+                      Inicializar ahora
+                    </Button> para continuar.
                   </AlertDescription>
               </Alert>
             )}
@@ -201,7 +219,6 @@ export default function VentasPage() {
                 type="month"
                 value={currentMonth}
                 onChange={(e) => setCurrentMonth(e.target.value)}
-                disabled={!settingsFound}
               />
             </div>
             <div className="space-y-2">
@@ -212,12 +229,11 @@ export default function VentasPage() {
                 placeholder="1500000"
                 value={ventasAmount}
                 onChange={(e) => setVentasAmount(e.target.value)}
-                disabled={!settingsFound}
               />
             </div>
           </CardContent>
           <CardFooter>
-            <Button onClick={handleSave} className="w-full" disabled={!settingsFound || !ventasAmount}>
+            <Button onClick={handleSave} className="w-full" disabled={!ventasAmount}>
               Guardar Ventas
             </Button>
           </CardFooter>
@@ -276,3 +292,5 @@ export default function VentasPage() {
     </div>
   );
 }
+
+    
