@@ -13,6 +13,11 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const limit = Number(searchParams.get("limit") || 12);
 
+    if (!db) {
+      // Admin SDK is in a degraded state
+      return NextResponse.json({ ok: true, offline: true, items: [] });
+    }
+
     const snap = await db
       .collection("presupuestoMensual")
       .orderBy("yearMonth", "desc")
@@ -20,16 +25,23 @@ export async function GET(req: Request) {
       .get();
 
     const items = snap.docs.map(d => d.data() as PresupuestoMensual);
-    return NextResponse.json({ items }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ ok: true, offline: false, items }, { headers: { "Cache-Control": "no-store" } });
   } catch (e: any) {
     console.error("Error fetching sales summaries:", e);
-    return NextResponse.json({ error: "No se pudo obtener el resumen de ventas. " + String(e?.message || e) }, { status: 500 });
+    // If query fails for other reasons, also report as offline/degraded
+    return NextResponse.json({ ok: true, offline: true, items: [], error: "No se pudo obtener el resumen de ventas. " + String(e?.message || e) });
   }
 }
 
 // POST { ym: 'YYYY-MM', ventas: number }
 export async function POST(req: Request) {
   try {
+    const db = await getAdminDb();
+    if (!db) {
+        // This indicates a server/credential failure, not a client error
+        return NextResponse.json({ error: "El servidor no está disponible para procesar la solicitud." }, { status: 503 });
+    }
+    
     const body = await req.json();
     const ymId = ymToId(body?.ym);
     const ventas = Number(body?.ventas || 0);
@@ -38,7 +50,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "El monto de ventas debe ser un número positivo." }, { status: 400 });
     }
 
-    const db = await getAdminDb();
     const docRef = db.collection("presupuestoMensual").doc(ymId);
 
     await docRef.set(

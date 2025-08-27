@@ -30,14 +30,14 @@ import { ymToId } from '@/lib/utils/ids';
 import { useToast } from '@/hooks/use-toast';
 
 // --- API Client ---
-async function apiGetResumen(limit = 12): Promise<PresupuestoMensual[]> {
+async function apiGetResumen(limit = 12): Promise<{ok: boolean, offline: boolean, items: PresupuestoMensual[], error?: string}> {
   const res = await fetch(`/api/ventas?limit=${limit}`, { cache: 'no-store' });
-  if (!res.ok) {
-    const errorBody = await res.json().catch(() => ({}));
-    throw new Error(errorBody.error || res.statusText || 'Error al obtener el resumen de ventas');
-  }
+  // The API now returns 200 even on handled errors, so we parse the body.
   const data = await res.json();
-  return data.items as PresupuestoMensual[];
+  if (!res.ok) {
+    throw new Error(data.error || res.statusText || 'Error al obtener el resumen de ventas');
+  }
+  return data;
 }
 
 async function apiSaveVentas(ym: string, ventas: number) {
@@ -59,22 +59,38 @@ export default function VentasPage() {
   const [currentMonth, setCurrentMonth] = useState(format(new Date(), 'yyyy-MM'));
   const [ventasInput, setVentasInput] = useState('');
   
-  const [last12Budgets, setLast12Budgets] = useState<PresupuestoMensual[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [summary, setSummary] = useState<{
+    items: PresupuestoMensual[];
+    isLoading: boolean;
+    error: string | null;
+    isOffline: boolean;
+  }>({
+    items: [],
+    isLoading: true,
+    error: null,
+    isOffline: false,
+  });
+
   const [isSaving, setIsSaving] = useState(false);
   const { toast } = useToast();
 
   const fetchResumen = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
+    setSummary(prev => ({ ...prev, isLoading: true, error: null }));
     try {
       const data = await apiGetResumen(12);
-      setLast12Budgets(data);
+      setSummary({ 
+        items: data.items, 
+        isLoading: false, 
+        error: data.error || null,
+        isOffline: data.offline 
+      });
     } catch (e: any) {
-      setError(e.message || 'No se pudo cargar el resumen de ventas.');
-    } finally {
-      setIsLoading(false);
+      setSummary({ 
+        items: [], 
+        isLoading: false, 
+        error: e.message || 'No se pudo cargar el resumen de ventas.',
+        isOffline: true,
+      });
     }
   }, []);
 
@@ -83,10 +99,15 @@ export default function VentasPage() {
   }, [fetchResumen]);
   
   useEffect(() => {
-    const currentBudget = last12Budgets.find(b => b.yearMonth === currentMonth);
+    const currentBudget = summary.items.find(b => b.yearMonth === currentMonth);
     const initialVentas = currentBudget?.ventas || 0;
-    setVentasInput(initialVentas > 0 ? formatMoneyEs(initialVentas) : '');
-  }, [currentMonth, last12Budgets]);
+    
+    // Only update input if it's not currently being edited or saving
+    if (!isSaving) {
+       setVentasInput(initialVentas > 0 ? formatMoneyEs(initialVentas) : '');
+    }
+  }, [currentMonth, summary.items, isSaving]);
+
 
   const handleSave = async () => {
     const amount = parseMoneyLoose(ventasInput);
@@ -192,13 +213,13 @@ export default function VentasPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {error && (
-                <Alert variant="destructive" className="mb-4">
+            {summary.isOffline && (
+                <Alert variant="destructive" className="mb-4 bg-amber-100 border-amber-300 text-amber-800 [&>svg]:text-amber-800">
                     <AlertTriangle className="h-4 w-4" />
-                    <AlertTitle>Error de Conexión</AlertTitle>
+                    <AlertTitle>Modo sin conexión</AlertTitle>
                     <AlertDescription>
-                        {error}
-                        <Button variant="link" className="p-0 h-auto ml-2" onClick={fetchResumen}>Reintentar</Button>
+                        No se pudo consultar el servidor. {summary.error}
+                        <Button variant="link" className="p-0 h-auto ml-2 text-amber-900" onClick={fetchResumen}>Reintentar</Button>
                     </AlertDescription>
                 </Alert>
             )}
@@ -210,22 +231,22 @@ export default function VentasPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading ? (
+                {summary.isLoading ? (
                   Array.from({ length: 5 }).map((_, index) => (
                     <TableRow key={index}>
                       <TableCell><Skeleton className="h-5 w-24" /></TableCell>
                       <TableCell><Skeleton className="h-5 w-32 float-right" /></TableCell>
                     </TableRow>
                   ))
-                ) : last12Budgets.length > 0 ? (
-                  last12Budgets.map((budget) => (
+                ) : summary.items.length > 0 ? (
+                  summary.items.map((budget) => (
                     <TableRow key={budget.yearMonth} onClick={() => handleRowClick(budget)} className="cursor-pointer hover:bg-muted/50">
                       <TableCell className="font-medium capitalize">{formatMonthForDisplay(budget.yearMonth)}</TableCell>
-                      <TableCell className="text-right">{formatMoneyEs(budget.ventas)}</TableCell>
+                      <TableCell className="text-right">{budget.ventas ? formatMoneyEs(budget.ventas) : '-'}</TableCell>
                     </TableRow>
                   ))
                 ) : (
-                   !error && (
+                   !summary.isOffline && (
                      <TableRow>
                         <TableCell colSpan={3} className="text-center h-24 text-muted-foreground">
                             No hay datos de ventas mensuales.
