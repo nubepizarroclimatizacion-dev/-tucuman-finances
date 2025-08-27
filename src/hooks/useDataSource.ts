@@ -2,7 +2,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import useSWR from 'swr';
-import { db, getDbOrNull } from '@/lib/firebase-client';
+import { getDbOrNull } from '@/lib/firebase-client';
 import {
   collection,
   query,
@@ -28,8 +28,8 @@ const fetcher = (url: string) => fetch(url).then((res) => res.json());
 export function usePresupuestoData(yearMonth: string, includeOnlyAuthorized: boolean) {
     const { isOffline } = useConnectivityStore();
     const ymId = ymToId(yearMonth);
-    const proxyUrl = `/api/firestore-proxy/presupuesto?ym=${ymId}&soloAut=${includeOnlyAuthorized}`;
     const firestoreDb = getDbOrNull();
+    const proxyUrl = `/api/firestore-proxy/presupuesto?ym=${ymId}&soloAut=${includeOnlyAuthorized}`;
     
     // Use SWR for the proxy fallback
     const { data: proxyData, isLoading: proxyLoading, error: proxyError } = useSWR(isOffline || !firestoreDb ? proxyUrl : null, fetcher);

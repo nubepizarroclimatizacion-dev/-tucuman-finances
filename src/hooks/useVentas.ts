@@ -3,7 +3,7 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
 import useSWR from 'swr';
-import { db, getDbOrNull } from '@/lib/firebase-client';
+import { getDbOrNull } from '@/lib/firebase-client';
 import { doc } from 'firebase/firestore';
 import { safeOnSnapshot } from '@/lib/realtime/safe-on-snapshot';
 import { useConnectivityStore } from '@/lib/realtime/health';
@@ -27,7 +27,7 @@ export function useVentas(yearMonth: string) {
   
   // SWR for API fallback. It will only run if isOffline or firestoreDb is not available.
   const { data: proxyData, error: proxyError, isLoading: proxyLoading } = useSWR<PresupuestoMensual | null>(
-    (isOffline || !firestoreDb) ? `/api/ventas?ym=${ymId}` : null,
+    isOffline || !firestoreDb ? `/api/ventas?ym=${ymId}` : null,
     fetcher
   );
 
