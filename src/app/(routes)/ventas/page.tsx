@@ -23,107 +23,68 @@ import { toast } from '@/hooks/use-toast';
 import { db } from '@/lib/firebase-client';
 import {
   collection,
-  doc,
-  setDoc,
   query,
   orderBy,
   limit,
-  serverTimestamp,
-  getDoc,
 } from 'firebase/firestore';
 import { safeOnSnapshot } from '@/lib/realtime/safe-on-snapshot';
-import { PresupuestoMensual, SettingsGlobal } from '@/lib/schemas';
+import { PresupuestoMensual } from '@/lib/schemas';
 import { format, parse } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Terminal } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useVentas } from '@/hooks/useVentas';
 
 export default function VentasPage() {
   const [currentMonth, setCurrentMonth] = useState(format(new Date(), 'yyyy-MM'));
-  const [ventasAmount, setVentasAmount] = useState('');
-  const [monthlyBudgets, setMonthlyBudgets] = useState<PresupuestoMensual[]>([]);
-  const [settings, setSettings] = useState<SettingsGlobal | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [settingsFound, setSettingsFound] = useState(true);
+  const [ventasInput, setVentasInput] = useState('');
+  
+  const {
+    presupuesto,
+    loading: loadingPresupuesto,
+    error: errorPresupuesto,
+    saveVentas,
+  } = useVentas(currentMonth);
 
-  // Fetch settings
-  useEffect(() => {
-    if (!db) return;
-    const settingsRef = doc(db, 'settings', 'global');
-    const unsubscribe = safeOnSnapshot(settingsRef, (docSnap: any) => {
-      if (docSnap.exists()) {
-        setSettings(docSnap.data() as SettingsGlobal);
-        setSettingsFound(true);
-      } else {
-        setSettings(null);
-        setSettingsFound(false);
-      }
-    }, (error: Error) => {
-      console.error("Error fetching settings, using defaults.", error);
-      setSettings(null);
-      setSettingsFound(false);
-    });
-    return () => {
-      if (unsubscribe) unsubscribe();
-    };
-  }, []);
+  const [last12Budgets, setLast12Budgets] = useState<PresupuestoMensual[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(true);
 
-  // Fetch last 12 monthly budgets
+  // Effect for fetching historical data
   useEffect(() => {
     if (!db) {
-      setLoading(false);
+      setLoadingHistory(false);
       return;
     }
-    setLoading(true);
-    const budgetsQuery = query(
+    const q = query(
       collection(db, 'presupuestoMensual'),
       orderBy('yearMonth', 'desc'),
       limit(12)
     );
-
-    const unsubscribe = safeOnSnapshot(budgetsQuery, (snapshot: any) => {
-      const budgets: PresupuestoMensual[] = [];
-      snapshot.forEach((doc: any) => {
-        budgets.push({ yearMonth: doc.id, ...doc.data() } as PresupuestoMensual);
-      });
-      setMonthlyBudgets(budgets);
-      setLoading(false);
-    }, (error: Error) => {
-        console.error("Error fetching monthly budgets: ", error);
-        setLoading(false);
+    const unsubscribe = safeOnSnapshot(q, (snapshot) => {
+      const budgets = snapshot.docs.map((doc: any) => ({
+        yearMonth: doc.id,
+        ...doc.data(),
+      }));
+      setLast12Budgets(budgets);
+      setLoadingHistory(false);
+    }, () => {
+      setLoadingHistory(false);
     });
 
-    return () => {
-      if (unsubscribe) unsubscribe();
-    };
+    return () => unsubscribe && unsubscribe();
   }, []);
-
-  // Effect to update form when a month is selected from the table
+  
+  // Effect to update input when data loads or month changes
   useEffect(() => {
-    const selectedBudget = monthlyBudgets.find(b => b.yearMonth === currentMonth);
-    if (selectedBudget) {
-      setVentasAmount(selectedBudget.ventas.toString());
+    if (presupuesto) {
+      setVentasInput(presupuesto.ventas?.toString() || '');
     } else {
-      setVentasAmount('');
+       setVentasInput('');
     }
-  }, [currentMonth, monthlyBudgets]);
+  }, [presupuesto, currentMonth]);
 
   const handleSave = async () => {
-    if (!db) return;
-    const effectiveSettings = settings || { porcentajeComprasSobreVentas: 0.8 };
-
-    if (!currentMonth || !ventasAmount) {
-      toast({
-        variant: 'destructive',
-        title: 'Error de validación',
-        description: 'Por favor, complete el mes y el monto de ventas.',
-      });
-      return;
-    }
-
-    const ventas = parseFloat(ventasAmount);
-    if (isNaN(ventas) || ventas < 0) {
+    const amount = parseFloat(ventasInput);
+    if (isNaN(amount) || amount < 0) {
       toast({
         variant: 'destructive',
         title: 'Monto inválido',
@@ -131,47 +92,14 @@ export default function VentasPage() {
       });
       return;
     }
-
-    try {
-      const budgetRef = doc(db, 'presupuestoMensual', currentMonth);
-      const existingDoc = await getDoc(budgetRef);
-      const existingData = existingDoc.exists() ? existingDoc.data() : {};
-
-      const presupuestoCompras = ventas * effectiveSettings.porcentajeComprasSobreVentas;
-      const usadoCompromisos = existingData.usadoCompromisos || 0;
-      const usadoProyeccionCompras = existingData.usadoProyeccionCompras || 0;
-      const disponibleCompras = presupuestoCompras - (usadoCompromisos + usadoProyeccionCompras);
-
-      const dataToSave: Partial<PresupuestoMensual> = {
-        yearMonth: currentMonth,
-        ventas,
-        presupuestoCompras,
-        disponibleCompras,
-        usadoCompromisos,
-        usadoProyeccionCompras,
-        actualizadoAt: serverTimestamp() as any,
-      };
-
-      await setDoc(budgetRef, dataToSave, { merge: true });
-
-      toast({
-        title: 'Ventas guardadas',
-        description: `Las ventas para ${currentMonth} se guardaron correctamente.`,
-      });
-    } catch (error) {
-      console.error("Error saving monthly budget: ", error);
-      toast({
-        variant: 'destructive',
-        title: 'Error al guardar',
-        description: 'Hubo un problema al guardar los datos.',
-      });
-    }
-  };
-
-  const formatCurrency = (value: number) => {
-    return `$${(value || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    await saveVentas(amount);
   };
   
+  const formatCurrency = (value: number | undefined) => {
+    if (typeof value !== 'number') return '$0.00';
+    return `$${value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+
   const formatMonth = (yearMonth: string) => {
     try {
       const date = parse(yearMonth, 'yyyy-MM', new Date());
@@ -181,23 +109,11 @@ export default function VentasPage() {
     }
   };
   
-  const handleSeed = async () => {
-    try {
-      const response = await fetch('/api/seed-settings', { method: 'POST' });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Failed to seed');
-      toast({
-        title: "Configuración Creada",
-        description: "La configuración global ha sido inicializada.",
-      });
-    } catch (error: any) {
-      toast({
-        variant: "destructive",
-        title: "Error al Inicializar",
-        description: error.message,
-      });
-    }
-  };
+  const handleRowClick = (yearMonth: string) => {
+    setCurrentMonth(yearMonth);
+    const selected = last12Budgets.find(b => b.yearMonth === yearMonth);
+    setVentasInput(selected?.ventas?.toString() || '');
+  }
 
   return (
     <div className="grid gap-6 md:grid-cols-3">
@@ -210,18 +126,6 @@ export default function VentasPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {!settingsFound && (
-               <Alert variant="destructive">
-                  <Terminal className="h-4 w-4" />
-                  <AlertTitle>Falta configuración global</AlertTitle>
-                  <AlertDescription>
-                    No se encontraron las configuraciones. 
-                    <Button variant="link" className="p-0 h-auto ml-1" onClick={handleSeed}>
-                      Inicializar ahora
-                    </Button> para continuar.
-                  </AlertDescription>
-              </Alert>
-            )}
             <div className="space-y-2">
               <Label htmlFor="month">Mes</Label>
               <Input
@@ -237,13 +141,14 @@ export default function VentasPage() {
                 id="amount"
                 type="number"
                 placeholder="1500000"
-                value={ventasAmount}
-                onChange={(e) => setVentasAmount(e.target.value)}
+                value={ventasInput}
+                onChange={(e) => setVentasInput(e.target.value)}
+                disabled={loadingPresupuesto}
               />
             </div>
           </CardContent>
           <CardFooter>
-            <Button onClick={handleSave} className="w-full" disabled={!ventasAmount}>
+            <Button onClick={handleSave} className="w-full" disabled={!ventasInput || loadingPresupuesto}>
               Guardar Ventas
             </Button>
           </CardFooter>
@@ -269,7 +174,7 @@ export default function VentasPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {loading ? (
+                {loadingHistory ? (
                   Array.from({ length: 5 }).map((_, index) => (
                     <TableRow key={index}>
                       <TableCell><Skeleton className="h-5 w-24" /></TableCell>
@@ -278,9 +183,9 @@ export default function VentasPage() {
                       <TableCell><Skeleton className="h-5 w-32 float-right" /></TableCell>
                     </TableRow>
                   ))
-                ) : monthlyBudgets.length > 0 ? (
-                  monthlyBudgets.map((budget) => (
-                    <TableRow key={budget.yearMonth} onClick={() => setCurrentMonth(budget.yearMonth)} className="cursor-pointer hover:bg-muted/50">
+                ) : last12Budgets.length > 0 ? (
+                  last12Budgets.map((budget) => (
+                    <TableRow key={budget.yearMonth} onClick={() => handleRowClick(budget.yearMonth)} className="cursor-pointer hover:bg-muted/50">
                       <TableCell className="font-medium capitalize">{formatMonth(budget.yearMonth)}</TableCell>
                       <TableCell className="text-right">{formatCurrency(budget.ventas)}</TableCell>
                       <TableCell className="text-right">{formatCurrency(budget.presupuestoCompras)}</TableCell>
