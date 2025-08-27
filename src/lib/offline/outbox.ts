@@ -1,148 +1,189 @@
-// src/lib/offline/outbox.ts
-'use client';
 
-type OutboxOperation = {
-    type: 'ventas'; // Can be expanded for other types
-    payload: {
-        ym: string;
-        ventas: number;
-    };
-    timestamp: number;
-    // Add retries, etc. if needed
+"use client";
+
+export type OutboxOp = {
+  id?: string;
+  type: "ventas";      // extender si agregamos otros tipos
+  ym: string;          // YYYY-MM
+  ventas: number;
+  ts?: number;         // timestamp ms
+  payload?: any;       // for backwards compatibility
 };
 
-const OUTBOX_KEY = '__finance_outbox_queue';
-const MAX_QUEUE_SIZE = 100;
+type Subscriber = (queue: OutboxOp[]) => void;
 
-type Subscriber = (queue: OutboxOperation[]) => void;
+const STORAGE_KEY = "__outbox__v1";
 
 class Outbox {
-    private queue: OutboxOperation[] = [];
-    private subscribers: Subscriber[] = [];
-    private isFlushing = false;
+  private static _instance: Outbox | null = null;
+  private queue: OutboxOp[] = [];
+  private subscribers: Subscriber[] = [];
+  private isFlushing = false;
 
-    constructor() {
-        if (typeof window !== 'undefined') {
-            this.load();
-            window.addEventListener('online', this.flush);
+  static get(): Outbox {
+    if (!Outbox._instance) Outbox._instance = new Outbox();
+    return Outbox._instance;
+  }
+
+  private constructor() {
+    if (typeof window !== "undefined") {
+      this.loadFromStorage();
+
+      // Sincroniza entre pestañas
+      window.addEventListener("storage", (e) => {
+        if (e.key === STORAGE_KEY) {
+          this.loadFromStorage();
+          this.emit();
         }
+      });
+
+      // Intenta flush al volver online
+      window.addEventListener("online", () => {
+        this.flush().catch(() => void 0);
+      });
     }
+  }
 
-    private load() {
-        try {
-            const stored = localStorage.getItem(OUTBOX_KEY);
-            if (stored) {
-                this.queue = JSON.parse(stored);
-            }
-        } catch (error) {
-            console.error("Failed to load outbox from localStorage", error);
-            this.queue = [];
-        }
+  // ---- Persistencia ----
+  private loadFromStorage() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        this.queue = [];
+        return;
+      }
+      const parsed: unknown = JSON.parse(raw);
+
+      // Migraciones: soporta [], {queue:[]}, {items:[]}
+      let arr: unknown = parsed;
+      if (!Array.isArray(parsed) && parsed && typeof parsed === "object") {
+        const maybeQueue = (parsed as any).queue ?? (parsed as any).items;
+        arr = maybeQueue;
+      }
+
+      this.queue = Array.isArray(arr) ? (arr as OutboxOp[]).map(op => {
+          // Backwards compatibility for old format { type: 'ventas', payload: { ym, ventas } }
+          if (op.payload && op.payload.ym && typeof op.payload.ventas !== 'undefined') {
+              return { type: 'ventas', ym: op.payload.ym, ventas: op.payload.ventas, id: op.id, ts: op.ts };
+          }
+          return op;
+      }) : [];
+    } catch {
+      this.queue = [];
     }
+  }
 
-    private save() {
-        try {
-            localStorage.setItem(OUTBOX_KEY, JSON.stringify(this.queue));
-        } catch (error) {
-            console.error("Failed to save outbox to localStorage", error);
-        }
+  private persist() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.queue));
+    } catch {
+      // sin crash si storage está lleno o bloqueado
     }
+  }
 
-    private notify() {
-        this.subscribers.forEach(cb => cb([...this.queue]));
+  // ---- Observadores ----
+  private emit() {
+    const snapshot = this.queue.slice();
+    for (const cb of this.subscribers) {
+      try {
+        cb(snapshot);
+      } catch {
+        // no propagar errores de UI
+      }
     }
+  }
 
-    subscribe = (callback: Subscriber): (() => void) => {
-        this.subscribers.push(callback);
-        callback([...this.queue]); // Immediately notify with current state
-        return () => {
-            this.subscribers = this.subscribers.filter(cb => cb !== callback);
-        };
-    }
+  subscribe(callback: Subscriber): () => void {
+    this.subscribers.push(callback);
+    // Notifica inmediatamente el estado actual con snapshot
+    callback(this.queue.slice());
+    return () => {
+      this.subscribers = this.subscribers.filter((cb) => cb !== callback);
+    };
+  }
 
-    queue = (operation: Omit<OutboxOperation, 'timestamp'>) => {
-        if (this.queue.length >= MAX_QUEUE_SIZE) {
-            console.warn("Outbox is full, discarding oldest operation.");
-            this.queue.shift();
-        }
+  // ---- API pública ----
+  getQueue(): OutboxOp[] {
+    return this.queue.slice();
+  }
 
-        const newOp: OutboxOperation = {
-            ...operation,
-            timestamp: Date.now(),
-        };
+  hasPending(): boolean {
+    return this.queue.length > 0;
+  }
 
-        // If an operation of the same type and for the same entity exists, replace it
-        const existingIndex = this.queue.findIndex(op => 
-            op.type === newOp.type && op.payload.ym === newOp.payload.ym
-        );
-        
-        if (existingIndex > -1) {
-            this.queue[existingIndex] = newOp;
-        } else {
-            this.queue.push(newOp);
-        }
-
-        this.save();
-        this.notify();
-    }
+  enqueue(op: Omit<OutboxOp, 'id' | 'ts'>) {
+    const item: OutboxOp = {
+      ...op,
+      id: (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`),
+      ts: Date.now(),
+    };
+     // If an operation of the same type and for the same entity exists, replace it
+    const existingIndex = this.queue.findIndex(o => 
+        o.type === item.type && o.ym === item.ym
+    );
     
-    remove = (predicate: (item: OutboxOperation) => boolean) => {
-        const initialLength = this.queue.length;
-        this.queue = this.queue.filter(item => !predicate(item));
-        if (this.queue.length < initialLength) {
-            this.save();
-            this.notify();
-        }
+    if (existingIndex > -1) {
+        this.queue[existingIndex] = item;
+    } else {
+        this.queue.push(item);
     }
+    this.persist();
+    this.emit();
+  }
+  
+  remove(predicate: (item: OutboxOp) => boolean) {
+    const initialLength = this.queue.length;
+    this.queue = this.queue.filter(item => !predicate(item));
+    if (this.queue.length < initialLength) {
+        this.persist();
+        this.emit();
+    }
+  }
 
-    flush = async () => {
-        if (this.isFlushing || this.queue.length === 0 || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-            return;
+  async flush(): Promise<void> {
+    if (this.isFlushing || this.queue.length === 0 || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        return;
+    }
+    this.isFlushing = true;
+    console.log(`Flushing outbox with ${this.queue.length} items...`);
+
+    try {
+      const pending = this.queue.slice();
+      const remaining: OutboxOp[] = [];
+
+      for (const op of pending) {
+        try {
+          if (op.type === "ventas") {
+            const res = await fetch("/api/ventas", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ym: op.ym, ventas: op.ventas }),
+            });
+            if (!res.ok) throw new Error(`POST /api/ventas ${res.status}`);
+          } else {
+            // futuros tipos: ignorar o manejar aquí
+            remaining.push(op);
+          }
+        } catch(e) {
+          console.warn("Failed to flush operation, will retry later.", op, e);
+          // Si falla, conservar en cola
+          remaining.push(op);
         }
+      }
 
-        this.isFlushing = true;
-        console.log(`Flushing outbox with ${this.queue.length} items...`);
-
-        const remainingOps: OutboxOperation[] = [];
-
-        for (const op of this.queue) {
-            let success = false;
-            try {
-                if (op.type === 'ventas') {
-                    const res = await fetch('/api/ventas', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(op.payload),
-                    });
-                    if (res.ok) {
-                        success = true;
-                    }
-                }
-            } catch (error) {
-                console.warn("Failed to flush operation, will retry later.", op, error);
-            }
-
-            if (!success) {
-                remainingOps.push(op);
-            }
-        }
-        
-        this.queue = remainingOps;
-        this.save();
-        this.notify();
-        this.isFlushing = false;
-        
-        if (this.queue.length > 0) {
+      this.queue = remaining;
+      this.persist();
+      this.emit();
+      
+      if (this.queue.length > 0) {
             console.log(`${this.queue.length} operations remain in outbox after flush attempt.`);
-        } else {
+      } else {
             console.log("Outbox flushed successfully.");
-        }
+      }
+    } finally {
+      this.isFlushing = false;
     }
-    
-    hasPending = (): boolean => {
-        return this.queue.length > 0;
-    }
+  }
 }
 
-// Singleton instance
-export const outbox = new Outbox();
+export const outbox = Outbox.get();
