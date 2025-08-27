@@ -19,7 +19,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { toast } from '@/hooks/use-toast';
 import { db } from '@/lib/firebase-client';
 import {
   collection,
@@ -33,6 +32,7 @@ import { format, parse } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useVentas } from '@/hooks/useVentas';
+import { ymToId } from '@/lib/utils/ids';
 
 export default function VentasPage() {
   const [currentMonth, setCurrentMonth] = useState(format(new Date(), 'yyyy-MM'));
@@ -43,7 +43,7 @@ export default function VentasPage() {
     loading: loadingPresupuesto,
     error: errorPresupuesto,
     saveVentas,
-  } = useVentas(currentMonth);
+  } = useVentas(ymToId(currentMonth));
 
   const [last12Budgets, setLast12Budgets] = useState<PresupuestoMensual[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -85,11 +85,7 @@ export default function VentasPage() {
   const handleSave = async () => {
     const amount = parseFloat(ventasInput);
     if (isNaN(amount) || amount < 0) {
-      toast({
-        variant: 'destructive',
-        title: 'Monto inválido',
-        description: 'El monto de ventas debe ser un número positivo.',
-      });
+      // toast is handled inside useVentas
       return;
     }
     await saveVentas(amount);
@@ -146,6 +142,7 @@ export default function VentasPage() {
                 disabled={loadingPresupuesto}
               />
             </div>
+             {errorPresupuesto && <p className="text-sm text-destructive">Error al cargar datos.</p>}
           </CardContent>
           <CardFooter>
             <Button onClick={handleSave} className="w-full" disabled={!ventasInput || loadingPresupuesto}>

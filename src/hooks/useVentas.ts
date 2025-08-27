@@ -3,13 +3,14 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
 import useSWR from 'swr';
-import { db } from '@/lib/firebase-client';
+import { db, getDbOrNull } from '@/lib/firebase-client';
 import { doc } from 'firebase/firestore';
 import { safeOnSnapshot } from '@/lib/realtime/safe-on-snapshot';
 import { useConnectivityStore } from '@/lib/realtime/health';
 import { PresupuestoMensual } from '@/lib/schemas';
 import { useToast } from './use-toast';
 import { outbox } from '@/lib/offline/outbox';
+import { ymToId } from '@/lib/utils/ids';
 
 const fetcher = (url: string) => fetch(url).then(res => {
     if (!res.ok) {
@@ -21,10 +22,12 @@ const fetcher = (url: string) => fetch(url).then(res => {
 export function useVentas(yearMonth: string) {
   const { toast } = useToast();
   const { isOffline } = useConnectivityStore();
+  const firestoreDb = getDbOrNull();
+  const ymId = ymToId(yearMonth);
   
-  // SWR for API fallback. It will only run if isOffline is true.
+  // SWR for API fallback. It will only run if isOffline or firestoreDb is not available.
   const { data: proxyData, error: proxyError, isLoading: proxyLoading } = useSWR<PresupuestoMensual | null>(
-    isOffline ? `/api/ventas?ym=${yearMonth}` : null,
+    (isOffline || !firestoreDb) ? `/api/ventas?ym=${ymId}` : null,
     fetcher
   );
 
@@ -33,16 +36,20 @@ export function useVentas(yearMonth: string) {
 
   // Realtime listener for client-side (online)
   useEffect(() => {
-    if (isOffline || !db) {
+    if (isOffline || !firestoreDb) {
         setClientLoading(false);
         return;
     };
+    if (process.env.NODE_ENV !== 'production' && ymId.includes('/')) {
+        console.error("ymId inválido: contiene '/'. Use ymToId()");
+        return;
+    }
 
     setClientLoading(true);
-    const docRef = doc(db, 'presupuestoMensual', yearMonth);
+    const docRef = doc(firestoreDb, 'presupuestoMensual', ymId);
     const unsubscribe = safeOnSnapshot(docRef, (snapshot) => {
         if (snapshot.exists()) {
-            setClientData({ yearMonth, ...snapshot.data() } as PresupuestoMensual);
+            setClientData({ yearMonth: ymId, ...snapshot.data() } as PresupuestoMensual);
         } else {
             setClientData(null);
         }
@@ -53,16 +60,24 @@ export function useVentas(yearMonth: string) {
     });
 
     return () => unsubscribe && unsubscribe();
-  }, [yearMonth, isOffline]);
+  }, [ymId, isOffline, firestoreDb]);
 
   const saveVentas = useCallback(async (ventas: number) => {
+    if (isNaN(ventas) || ventas < 0) {
+        toast({
+            variant: 'destructive',
+            title: 'Monto inválido',
+            description: 'El monto de ventas debe ser un número positivo.',
+        });
+        return;
+    }
     // Optimistic UI update
     setClientData(prev => ({
-        ...(prev || { yearMonth }),
+        ...(prev || { yearMonth: ymId }),
         ventas,
     } as PresupuestoMensual));
 
-    const payload = { ym: yearMonth, ventas };
+    const payload = { ym: ymId, ventas };
     
     try {
         const res = await fetch('/api/ventas', {
@@ -77,7 +92,7 @@ export function useVentas(yearMonth: string) {
         }
         
         toast({ title: "Ventas guardadas", description: "Los datos se han sincronizado correctamente." });
-        outbox.remove(item => item.type === 'ventas' && item.ym === yearMonth);
+        outbox.remove(item => item.type === 'ventas' && item.ym === ymId);
         return;
 
     } catch (error) {
@@ -90,11 +105,11 @@ export function useVentas(yearMonth: string) {
         });
     }
 
-  }, [yearMonth, toast]);
+  }, [ymId, toast]);
 
-  const data = isOffline ? proxyData : clientData;
-  const loading = isOffline ? proxyLoading : clientLoading;
-  const error = isOffline ? proxyError : null; // Can be expanded to include client errors
+  const data = isOffline || !firestoreDb ? proxyData : clientData;
+  const loading = isOffline || !firestoreDb ? proxyLoading : clientLoading;
+  const error = isOffline || !firestoreDb ? proxyError : null; // Can be expanded to include client errors
 
   return { presupuesto: data, loading, error, saveVentas };
 }

@@ -7,7 +7,6 @@ export type OutboxOp = {
   ym: string;          // YYYY-MM
   ventas: number;
   ts?: number;         // timestamp ms
-  payload?: any;       // for backwards compatibility
 };
 
 type Subscriber = (queue: OutboxOp[]) => void;
@@ -63,8 +62,8 @@ class Outbox {
 
       this.queue = Array.isArray(arr) ? (arr as OutboxOp[]).map(op => {
           // Backwards compatibility for old format { type: 'ventas', payload: { ym, ventas } }
-          if (op.payload && op.payload.ym && typeof op.payload.ventas !== 'undefined') {
-              return { type: 'ventas', ym: op.payload.ym, ventas: op.payload.ventas, id: op.id, ts: op.ts };
+          if ((op as any).payload && (op as any).payload.ym && typeof (op as any).payload.ventas !== 'undefined') {
+              return { type: 'ventas', ym: (op as any).payload.ym, ventas: (op as any).payload.ventas, id: op.id, ts: op.ts };
           }
           return op;
       }) : [];

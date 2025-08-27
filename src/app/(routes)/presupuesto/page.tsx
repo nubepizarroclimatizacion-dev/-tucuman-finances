@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import {
   Card,
   CardContent,
@@ -26,23 +26,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { db } from '@/lib/firebase-client';
-import {
-  collection,
-  query,
-  where,
-  Timestamp,
-  doc,
-} from 'firebase/firestore';
-import { safeOnSnapshot } from '@/lib/realtime/safe-on-snapshot';
-import {
-  SettingsGlobal,
-  PresupuestoMensual,
-  CompromisoDiario,
-  Presupuesto,
-} from '@/lib/schemas';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
+import { usePresupuestoData } from '@/hooks/useDataSource';
+import { ymToId } from '@/lib/utils/ids';
+
 
 const formatCurrency = (value: number) => {
   return `$${value.toLocaleString('es-AR', {
@@ -53,108 +41,18 @@ const formatCurrency = (value: number) => {
 
 export default function PresupuestoPage() {
   const [currentDate, setCurrentDate] = useState(new Date());
-  const [settings, setSettings] = useState<SettingsGlobal | null>(null);
-  const [presupuestoMensual, setPresupuestoMensual] =
-    useState<PresupuestoMensual | null>(null);
-  const [compromisosMes, setCompromisosMes] = useState(0);
-  const [comprasMes, setComprasMes] = useState(0);
   const [includeOnlyAuthorized, setIncludeOnlyAuthorized] = useState(false);
-  const [loading, setLoading] = useState(true);
 
-  const yearMonth = format(currentDate, 'yyyy-MM');
-  const monthStart = startOfMonth(currentDate);
-  const monthEnd = endOfMonth(currentDate);
+  const yearMonth = ymToId(currentDate);
 
-  // Fetch settings
-  useEffect(() => {
-    if (!db) {
-      return;
-    }
-    const settingsRef = doc(db, 'settings', 'global');
-    const unsubscribe = safeOnSnapshot(settingsRef, (docSnap: any) => {
-      if (docSnap.exists()) {
-        setSettings(docSnap.data() as SettingsGlobal);
-      } else {
-        setSettings(null); // Explicitly set to null if not found
-      }
-    });
-    return () => {
-      if (unsubscribe) unsubscribe();
-    };
-  }, []);
-
-  // Fetch data for the selected month
-  useEffect(() => {
-    if (!db) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    const unsubscribes: (() => void)[] = [];
-
-    // Presupuesto Mensual (Ventas)
-    const budgetRef = doc(db, 'presupuestoMensual', yearMonth);
-    unsubscribes.push(
-      safeOnSnapshot(budgetRef, (docSnap: any) => {
-        if (docSnap.exists()) {
-          setPresupuestoMensual(docSnap.data() as PresupuestoMensual);
-        } else {
-          setPresupuestoMensual(null);
-        }
-      })
-    );
-
-    // Compromisos del Mes
-    const compromisosQuery = query(
-      collection(db, 'compromisosDiarios'),
-      where('dateTS', '>=', Timestamp.fromDate(monthStart)),
-      where('dateTS', '<=', Timestamp.fromDate(monthEnd))
-    );
-    unsubscribes.push(
-      safeOnSnapshot(compromisosQuery, (snapshot: any) => {
-        const totalPlan = snapshot.docs.reduce(
-          (sum: number, doc: any) => sum + (doc.data() as CompromisoDiario).plan,
-          0
-        );
-        setCompromisosMes(totalPlan);
-      })
-    );
-
-    // Compras del Mes
-    let comprasQuery;
-    if (includeOnlyAuthorized) {
-      comprasQuery = query(
-        collection(db, 'presupuestos'),
-        where('fechaPedidoTS', '>=', Timestamp.fromDate(monthStart)),
-        where('fechaPedidoTS', '<=', Timestamp.fromDate(monthEnd)),
-        where('autorizacion', 'in', ['AUTORIZADO', 'FACTURADO'])
-      );
-    } else {
-      comprasQuery = query(
-        collection(db, 'presupuestos'),
-        where('fechaPedidoTS', '>=', Timestamp.fromDate(monthStart)),
-        where('fechaPedidoTS', '<=', Timestamp.fromDate(monthEnd))
-      );
-    }
-    unsubscribes.push(
-      safeOnSnapshot(comprasQuery, (snapshot: any) => {
-        const totalCompras = snapshot.docs.reduce(
-          (sum: number, doc: any) => sum + (doc.data() as Presupuesto).importeTotal,
-          0
-        );
-        setComprasMes(totalCompras);
-      })
-    );
-
-    Promise.all([new Promise(resolve => setTimeout(resolve, 1000))])
-           .then(() => setLoading(false));
-
-    return () => unsubscribes.forEach((unsub) => unsub && unsub());
-  }, [yearMonth, includeOnlyAuthorized, monthStart, monthEnd]);
+  const { data, loading } = usePresupuestoData(yearMonth, includeOnlyAuthorized);
 
   const calculations = useMemo(() => {
-    const ventasMes = presupuestoMensual?.ventas || 0;
-    const porcentaje = settings?.porcentajeComprasSobreVentas || 0.8;
+    const ventasMes = data?.presupuestoMensual?.ventas || 0;
+    const porcentaje = data?.settings?.porcentajeComprasSobreVentas || 0.8;
+    const compromisosMes = data?.compromisosMes || 0;
+    const comprasMes = data?.comprasMes || 0;
+
     const presupuestoBruto = ventasMes * porcentaje;
     const disponible = presupuestoBruto - compromisosMes;
     const saldoFinal = disponible - comprasMes;
@@ -167,11 +65,14 @@ export default function PresupuestoPage() {
       ventasMes,
       porcentaje,
       presupuestoBruto,
+      compromisosMes,
+      comprasMes,
       disponible,
       saldoFinal,
       porcentajeUsado,
     };
-  }, [presupuestoMensual, settings, compromisosMes, comprasMes]);
+  }, [data]);
+
 
   const {
     ventasMes,
@@ -180,6 +81,8 @@ export default function PresupuestoPage() {
     disponible,
     saldoFinal,
     porcentajeUsado,
+    compromisosMes,
+    comprasMes,
   } = calculations;
 
   const renderCalculationRow = (
