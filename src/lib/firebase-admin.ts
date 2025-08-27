@@ -1,24 +1,34 @@
-// IMPORTANT: This file is server-only and should not be included in client-side code.
-import 'server-only';
-import { initializeApp, getApps, cert, App } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+// src/lib/firebase-admin.ts
+import { getApps, initializeApp, applicationDefault, cert } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
+import { resolveProjectId } from "./project-id";
 
-let app: App;
+let _db: FirebaseFirestore.Firestore | null = null;
 
-// The service account is automatically provided in the Firebase Hosting environment.
-// For local development, it's read from the FIREBASE_SERVICE_ACCOUNT_BASE64 env var.
-if (getApps().length === 0) {
-    const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_BASE64
-      ? JSON.parse(Buffer.from(process.env.FIREBASE_SERVICE_ACCOUNT_BASE64, 'base64').toString('ascii'))
-      : undefined;
+export function getAdminDb() {
+  if (_db) return _db;
+  
+  try {
+    const projectId = resolveProjectId();
 
-    app = initializeApp({
-        credential: serviceAccount ? cert(serviceAccount) : undefined,
-    });
-} else {
-    app = getApps()[0];
+    const serviceAccountString = process.env.FIREBASE_SERVICE_ACCOUNT_BASE64 
+        ? Buffer.from(process.env.FIREBASE_SERVICE_ACCOUNT_BASE64, 'base64').toString('ascii')
+        : null;
+
+    const credential = serviceAccountString
+      ? cert(JSON.parse(serviceAccountString))
+      : applicationDefault();
+
+    const app = getApps().length
+      ? getApps()[0]
+      : initializeApp({ credential, projectId });
+
+    _db = getFirestore(app);
+    return _db!;
+
+  } catch(e) {
+    console.error("FATAL: Could not initialize Firebase Admin SDK.", e);
+    // Re-throw the error to make it clear that the server cannot function without this.
+    throw new Error(`Failed to initialize Firebase Admin: ${(e as Error).message}`);
+  }
 }
-
-const adminDb = getFirestore(app);
-
-export { adminDb };

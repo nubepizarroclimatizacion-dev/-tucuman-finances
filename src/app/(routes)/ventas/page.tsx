@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Card,
   CardContent,
@@ -21,44 +21,94 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useVentas } from '@/hooks/useVentas';
 import { format, parse } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { PresupuestoMensual } from '@/lib/schemas';
 import { formatMoneyEs, parseMoneyLoose } from '@/utils/money';
+import { ymToId } from '@/lib/ids';
+import { useToast } from '@/hooks/use-toast';
+
+// --- API Client ---
+async function apiGetResumen(limit = 12): Promise<PresupuestoMensual[]> {
+  const res = await fetch(`/api/ventas?limit=${limit}`, { cache: 'no-store' });
+  if (!res.ok) {
+    const errorBody = await res.json().catch(() => ({}));
+    throw new Error(errorBody.error || res.statusText || 'Error al obtener el resumen de ventas');
+  }
+  const data = await res.json();
+  return data.items as PresupuestoMensual[];
+}
+
+async function apiSaveVentas(ym: string, ventas: number) {
+  const res = await fetch('/api/ventas', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ym, ventas }),
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    const errorBody = await res.json().catch(() => ({}));
+    throw new Error(errorBody.error || res.statusText || 'Error al guardar las ventas');
+  }
+  return await res.json();
+}
 
 
 export default function VentasPage() {
   const [currentMonth, setCurrentMonth] = useState(format(new Date(), 'yyyy-MM'));
-  // Use a string state to hold the raw input value
   const [ventasInput, setVentasInput] = useState('');
   
-  const {
-    last12Budgets,
-    isLoading,
-    isSaving,
-    error,
-    saveVentas,
-    retry,
-  } = useVentas();
-  
-  // Effect to update input ONLY when the month changes or for the initial load.
+  const [last12Budgets, setLast12Budgets] = useState<PresupuestoMensual[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const { toast } = useToast();
+
+  const fetchResumen = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const data = await apiGetResumen(12);
+      setLast12Budgets(data);
+    } catch (e: any) {
+      setError(e.message || 'No se pudo cargar el resumen de ventas.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    // Find the budget for the current selected month from the loaded list
+    fetchResumen();
+  }, [fetchResumen]);
+  
+  useEffect(() => {
     const currentBudget = last12Budgets.find(b => b.yearMonth === currentMonth);
     const initialVentas = currentBudget?.ventas || 0;
-    // Set the input to a clean, unformatted number string or empty
-    setVentasInput(initialVentas > 0 ? String(initialVentas) : '');
+    setVentasInput(initialVentas > 0 ? formatMoneyEs(initialVentas) : '');
   }, [currentMonth, last12Budgets]);
 
   const handleSave = async () => {
     const amount = parseMoneyLoose(ventasInput);
-    if (amount <= 0) return;
-    await saveVentas(currentMonth, amount);
+    if (amount <= 0 || isSaving) return;
+    
+    setIsSaving(true);
+    try {
+      await apiSaveVentas(currentMonth, amount);
+      toast({ title: 'Guardado', description: 'Las ventas del mes se han actualizado.' });
+      await fetchResumen();
+    } catch (e: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error al Guardar',
+        description: e.message || 'No se pudo conectar con el servidor.',
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
   
-  const formatMonth = (yearMonth: string) => {
+  const formatMonthForDisplay = (yearMonth: string) => {
     try {
       const date = parse(yearMonth, 'yyyy-MM', new Date());
       return format(date, 'MMMM yyyy', { locale: es });
@@ -71,10 +121,7 @@ export default function VentasPage() {
     setCurrentMonth(budget.yearMonth);
   }
 
-  // Client-side validation for the save button.
-  // It does NOT depend on network state (isLoading, error).
   const isValidForSave = parseMoneyLoose(ventasInput) > 0 && !!currentMonth && !isSaving;
-
 
   return (
     <div className="grid gap-6 md:grid-cols-3">
@@ -120,9 +167,9 @@ export default function VentasPage() {
                 disabled={isSaving}
                 aria-invalid={!isValidForSave && !!ventasInput}
               />
-               {parseMoneyLoose(ventasInput) <= 0 && (
+               {parseMoneyLoose(ventasInput) <= 0 && !!ventasInput && (
                 <p className="text-xs text-muted-foreground">
-                  Ingrese un número entero (sin $).
+                  Ingrese un número entero positivo (sin $).
                 </p>
               )}
             </div>
@@ -150,8 +197,8 @@ export default function VentasPage() {
                     <AlertTriangle className="h-4 w-4" />
                     <AlertTitle>Error de Conexión</AlertTitle>
                     <AlertDescription>
-                        No se pudo cargar el resumen de ventas.
-                        <Button variant="link" className="p-0 h-auto ml-2" onClick={() => retry()}>Reintentar</Button>
+                        {error}
+                        <Button variant="link" className="p-0 h-auto ml-2" onClick={fetchResumen}>Reintentar</Button>
                     </AlertDescription>
                 </Alert>
             )}
@@ -160,7 +207,6 @@ export default function VentasPage() {
                 <TableRow>
                   <TableHead>Mes</TableHead>
                   <TableHead className="text-right">Ventas</TableHead>
-                  <TableHead className="text-right">Presup. Compras</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -169,15 +215,13 @@ export default function VentasPage() {
                     <TableRow key={index}>
                       <TableCell><Skeleton className="h-5 w-24" /></TableCell>
                       <TableCell><Skeleton className="h-5 w-32 float-right" /></TableCell>
-                      <TableCell><Skeleton className="h-5 w-32 float-right" /></TableCell>
                     </TableRow>
                   ))
                 ) : last12Budgets.length > 0 ? (
                   last12Budgets.map((budget) => (
                     <TableRow key={budget.yearMonth} onClick={() => handleRowClick(budget)} className="cursor-pointer hover:bg-muted/50">
-                      <TableCell className="font-medium capitalize">{formatMonth(budget.yearMonth)}</TableCell>
+                      <TableCell className="font-medium capitalize">{formatMonthForDisplay(budget.yearMonth)}</TableCell>
                       <TableCell className="text-right">{formatMoneyEs(budget.ventas)}</TableCell>
-                      <TableCell className="text-right font-bold text-primary">{formatMoneyEs(budget.presupuestoCompras)}</TableCell>
                     </TableRow>
                   ))
                 ) : (
