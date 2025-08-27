@@ -1,6 +1,7 @@
 // src/lib/project-id.ts
 import fs from "node:fs";
 import path from "node:path";
+import http from "node:http";
 
 function readJsonSafe(p: string): any | null {
   try {
@@ -9,7 +10,37 @@ function readJsonSafe(p: string): any | null {
   return null;
 }
 
-export function resolveProjectId(): string {
+function tryMetadataServer(): Promise<string | null> {
+  // Intento contra metadata server en entornos GCP/Workstations
+  const urls = [
+    "http://metadata.google.internal/computeMetadata/v1/project/project-id",
+    "http://metadata/computeMetadata/v1/project/project-id",
+  ];
+  return new Promise((resolve) => {
+    let done = false;
+    const tryOne = (i: number) => {
+      if (i >= urls.length || done) return resolve(null);
+      const req = http.request(urls[i], {
+        method: "GET",
+        headers: { "Metadata-Flavor": "Google" },
+        timeout: 500, // Short timeout
+      }, (res) => {
+        if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
+          let data = "";
+          res.on("data", (c) => (data += c));
+          res.on("end", () => { done = true; resolve(data.trim()); });
+        } else {
+          tryOne(i + 1);
+        }
+      });
+      req.on("error", () => tryOne(i + 1));
+      req.end();
+    };
+    tryOne(0);
+  });
+}
+
+export async function resolveProjectId(): Promise<string> {
   const env = process.env;
 
   // 1) Envs típicas
@@ -31,9 +62,7 @@ export function resolveProjectId(): string {
     }
   } catch {}
 
-  // 3) Fallbacks de archivos locales (Studio clona estos archivos)
-  //    - .firebaserc: { "projects": { "default": "<id>", ... } }
-  //    - firebase.json: { "projects": { "default": "<id>" } } o hosting site con id
+  // 3) Archivos locales
   const root = process.cwd();
   const firebaserc = readJsonSafe(path.join(root, ".firebaserc"));
   if (firebaserc?.projects?.default) return firebaserc.projects.default;
@@ -42,8 +71,29 @@ export function resolveProjectId(): string {
   if (firebaseJson?.projects?.default) return firebaseJson.projects.default;
   if (firebaseJson?.projectId) return firebaseJson.projectId;
 
-  // 4) Si no se pudo, error explícito
+  // 4) Metadata server (GCP/Workstations)
+  const meta = await tryMetadataServer();
+  if (meta) return meta;
+
   throw new Error(
-    "PROJECT_ID_MISSING: No se pudo resolver el Project ID. Definí NEXT_PUBLIC_FIREBASE_PROJECT_ID o asegurá .firebaserc/firebase.json con 'projects.default'."
+    "PROJECT_ID_MISSING: No se pudo resolver el Project ID desde envs, archivos ni metadata."
   );
+}
+
+/** Garantiza que .firebaserc exista con projects.default persistido. */
+export async function ensureFirebaserc(): Promise<string> {
+  const root = process.cwd();
+  const p = path.join(root, ".firebaserc");
+  const current = readJsonSafe(p);
+  if (current?.projects?.default) return current.projects.default;
+
+  const id = await resolveProjectId();
+  const next = { projects: { default: id } };
+  try {
+    fs.writeFileSync(p, JSON.stringify(next, null, 2));
+    console.log(`Project ID "${id}" persistido en .firebaserc`);
+  } catch (e) {
+    console.warn(`No se pudo escribir .firebaserc: ${e}`);
+  }
+  return id;
 }

@@ -26,7 +26,7 @@ import { es } from 'date-fns/locale';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { PresupuestoMensual } from '@/lib/schemas';
 import { formatMoneyEs, parseMoneyLoose } from '@/utils/money';
-import { ymToId } from '@/lib/ids';
+import { ymToId } from '@/lib/utils/ids';
 import { useToast } from '@/hooks/use-toast';
 
 // --- API Client ---

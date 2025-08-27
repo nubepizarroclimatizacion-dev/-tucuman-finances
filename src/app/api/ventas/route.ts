@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 // GET ?limit=12  -> últimos N meses
 export async function GET(req: Request) {
   try {
-    const db = getAdminDb();
+    const db = await getAdminDb();
     const { searchParams } = new URL(req.url);
     const limit = Number(searchParams.get("limit") || 12);
 
@@ -38,14 +38,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "El monto de ventas debe ser un número positivo." }, { status: 400 });
     }
 
-    const db = getAdminDb();
+    const db = await getAdminDb();
     const docRef = db.collection("presupuestoMensual").doc(ymId);
 
     await docRef.set(
       {
         yearMonth: ymId,
         ventas,
-        actualizadoAt: new Date().toISOString(),
+        actualizadoAt: new Date(),
       },
       { merge: true }
     );

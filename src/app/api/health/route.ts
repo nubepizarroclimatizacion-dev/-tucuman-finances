@@ -1,16 +1,16 @@
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase-admin";
-import { resolveProjectId } from "@/lib/project-id";
+import { ensureFirebaserc } from "@/lib/project-id";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const db = getAdminDb();
-    // ping mínimo: leer collecciones
-    await db.listCollections(); // operación barata
-    return NextResponse.json({ ok: true, projectId: resolveProjectId() });
+    const projectId = await ensureFirebaserc();
+    const db = await getAdminDb();
+    await db.listCollections(); // ping
+    return NextResponse.json({ ok: true, projectId });
   } catch (e: any) {
     return NextResponse.json({ ok: false, error: String(e?.message || e) }, { status: 500 });
   }
