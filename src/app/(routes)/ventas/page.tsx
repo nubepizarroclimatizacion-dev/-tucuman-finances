@@ -16,84 +16,51 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { db } from '@/lib/firebase-client';
-import {
-  collection,
-  query,
-  orderBy,
-  limit,
-} from 'firebase/firestore';
-import { safeOnSnapshot } from '@/lib/realtime/safe-on-snapshot';
-import { PresupuestoMensual } from '@/lib/schemas';
-import { format, parse } from 'date-fns';
-import { es } from 'date-fns/locale';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useVentas } from '@/hooks/useVentas';
-import { ymToId } from '@/lib/utils/ids';
+import { format, parse } from 'date-fns';
+import { es } from 'date-fns/locale';
+import { AlertTriangle, Loader2 } from 'lucide-react';
+import { PresupuestoMensual } from '@/lib/schemas';
+
 
 export default function VentasPage() {
   const [currentMonth, setCurrentMonth] = useState(format(new Date(), 'yyyy-MM'));
   const [ventasInput, setVentasInput] = useState('');
   
   const {
-    presupuesto,
-    loading: loadingPresupuesto,
-    error: errorPresupuesto,
+    last12Budgets,
+    isLoading,
+    isSaving,
+    error,
     saveVentas,
-  } = useVentas(ymToId(currentMonth));
-
-  const [last12Budgets, setLast12Budgets] = useState<PresupuestoMensual[]>([]);
-  const [loadingHistory, setLoadingHistory] = useState(true);
-
-  // Effect for fetching historical data
-  useEffect(() => {
-    if (!db) {
-      setLoadingHistory(false);
-      return;
-    }
-    const q = query(
-      collection(db, 'presupuestoMensual'),
-      orderBy('yearMonth', 'desc'),
-      limit(12)
-    );
-    const unsubscribe = safeOnSnapshot(q, (snapshot) => {
-      const budgets = snapshot.docs.map((doc: any) => ({
-        yearMonth: doc.id,
-        ...doc.data(),
-      }));
-      setLast12Budgets(budgets);
-      setLoadingHistory(false);
-    }, () => {
-      setLoadingHistory(false);
-    });
-
-    return () => unsubscribe && unsubscribe();
-  }, []);
+    retry,
+  } = useVentas();
   
   // Effect to update input when data loads or month changes
   useEffect(() => {
-    if (presupuesto) {
-      setVentasInput(presupuesto.ventas?.toString() || '');
+    // Find the budget for the current selected month from the loaded list
+    const currentBudget = last12Budgets.find(b => b.yearMonth === currentMonth);
+    if (currentBudget) {
+      setVentasInput(currentBudget.ventas?.toString() || '');
     } else {
-       setVentasInput('');
+      setVentasInput('');
     }
-  }, [presupuesto, currentMonth]);
+  }, [currentMonth, last12Budgets]);
 
   const handleSave = async () => {
     const amount = parseFloat(ventasInput);
-    if (isNaN(amount) || amount < 0) {
-      // toast is handled inside useVentas
-      return;
-    }
-    await saveVentas(amount);
+    if (isNaN(amount) || amount < 0) return;
+    await saveVentas(currentMonth, amount);
   };
   
   const formatCurrency = (value: number | undefined) => {
-    if (typeof value !== 'number') return '$0.00';
-    return `$${value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    if (typeof value !== 'number') return '$0';
+    return `$${value.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
   };
 
   const formatMonth = (yearMonth: string) => {
@@ -105,10 +72,9 @@ export default function VentasPage() {
     }
   };
   
-  const handleRowClick = (yearMonth: string) => {
-    setCurrentMonth(yearMonth);
-    const selected = last12Budgets.find(b => b.yearMonth === yearMonth);
-    setVentasInput(selected?.ventas?.toString() || '');
+  const handleRowClick = (budget: PresupuestoMensual) => {
+    setCurrentMonth(budget.yearMonth);
+    setVentasInput(budget.ventas?.toString() || '');
   }
 
   return (
@@ -139,14 +105,14 @@ export default function VentasPage() {
                 placeholder="1500000"
                 value={ventasInput}
                 onChange={(e) => setVentasInput(e.target.value)}
-                disabled={loadingPresupuesto}
+                disabled={isSaving}
               />
             </div>
-             {errorPresupuesto && <p className="text-sm text-destructive">Error al cargar datos.</p>}
           </CardContent>
           <CardFooter>
-            <Button onClick={handleSave} className="w-full" disabled={!ventasInput || loadingPresupuesto}>
-              Guardar Ventas
+            <Button onClick={handleSave} className="w-full" disabled={!ventasInput || isSaving}>
+              {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isSaving ? 'Guardando...' : 'Guardar Ventas'}
             </Button>
           </CardFooter>
         </Card>
@@ -161,40 +127,49 @@ export default function VentasPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
+            {error && (
+                <Alert variant="destructive" className="mb-4">
+                    <AlertTriangle className="h-4 w-4" />
+                    <AlertTitle>Error de Conexión</AlertTitle>
+                    <AlertDescription>
+                        No se pudo cargar el resumen de ventas.
+                        <Button variant="link" className="p-0 h-auto ml-2" onClick={() => retry()}>Reintentar</Button>
+                    </AlertDescription>
+                </Alert>
+            )}
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Mes</TableHead>
                   <TableHead className="text-right">Ventas</TableHead>
                   <TableHead className="text-right">Presup. Compras</TableHead>
-                  <TableHead className="text-right">Disponible</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {loadingHistory ? (
+                {isLoading ? (
                   Array.from({ length: 5 }).map((_, index) => (
                     <TableRow key={index}>
                       <TableCell><Skeleton className="h-5 w-24" /></TableCell>
-                      <TableCell><Skeleton className="h-5 w-32 float-right" /></TableCell>
                       <TableCell><Skeleton className="h-5 w-32 float-right" /></TableCell>
                       <TableCell><Skeleton className="h-5 w-32 float-right" /></TableCell>
                     </TableRow>
                   ))
                 ) : last12Budgets.length > 0 ? (
                   last12Budgets.map((budget) => (
-                    <TableRow key={budget.yearMonth} onClick={() => handleRowClick(budget.yearMonth)} className="cursor-pointer hover:bg-muted/50">
+                    <TableRow key={budget.yearMonth} onClick={() => handleRowClick(budget)} className="cursor-pointer hover:bg-muted/50">
                       <TableCell className="font-medium capitalize">{formatMonth(budget.yearMonth)}</TableCell>
                       <TableCell className="text-right">{formatCurrency(budget.ventas)}</TableCell>
-                      <TableCell className="text-right">{formatCurrency(budget.presupuestoCompras)}</TableCell>
-                      <TableCell className="text-right font-bold text-primary">{formatCurrency(budget.disponibleCompras)}</TableCell>
+                      <TableCell className="text-right font-bold text-primary">{formatCurrency(budget.presupuestoCompras)}</TableCell>
                     </TableRow>
                   ))
                 ) : (
-                  <TableRow>
-                    <TableCell colSpan={4} className="text-center h-24 text-muted-foreground">
-                      No hay datos de ventas mensuales.
-                    </TableCell>
-                  </TableRow>
+                   !error && (
+                     <TableRow>
+                        <TableCell colSpan={3} className="text-center h-24 text-muted-foreground">
+                            No hay datos de ventas mensuales.
+                        </TableCell>
+                    </TableRow>
+                   )
                 )}
               </TableBody>
             </Table>
