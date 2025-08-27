@@ -147,7 +147,7 @@ export default function PresupuestoPage() {
 
 
     return () => unsubscribes.forEach((unsub) => unsub());
-  }, [yearMonth, includeOnlyAuthorized]);
+  }, [yearMonth, includeOnlyAuthorized, monthStart, monthEnd]);
 
 
   const calculations = useMemo(() => {

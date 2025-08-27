@@ -14,7 +14,8 @@ const firebaseConfig = {
 
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
-// Use initializeFirestore to enable long polling
+// Use initializeFirestore to enable long polling, which is more reliable
+// on restrictive networks than the default WebSockets approach.
 const db = initializeFirestore(app, {
   experimentalForceLongPolling: true,
 });

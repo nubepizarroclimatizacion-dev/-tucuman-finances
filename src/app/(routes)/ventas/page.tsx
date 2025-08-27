@@ -20,7 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from '@/hooks/use-toast';
-import { db } from '@/lib/firebase-client'; // Using client SDK for onSnapshot
+import { db } from '@/lib/firebase-client';
 import {
   collection,
   doc,
@@ -34,6 +34,7 @@ import {
 } from 'firebase/firestore';
 import { PresupuestoMensual, SettingsGlobal } from '@/lib/schemas';
 import { format, parse } from 'date-fns';
+import { es } from 'date-fns/locale';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Terminal } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
