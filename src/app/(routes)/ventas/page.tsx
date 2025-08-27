@@ -43,16 +43,13 @@ export default function VentasPage() {
     retry,
   } = useVentas();
   
-  // Effect to update input when data loads or month changes
+  // Effect to update input ONLY when the month changes or for the initial load.
   useEffect(() => {
     // Find the budget for the current selected month from the loaded list
     const currentBudget = last12Budgets.find(b => b.yearMonth === currentMonth);
-    if (currentBudget?.ventas) {
-      // Format the number for display, but keep the underlying state as a string
-      setVentasInput(formatMoneyEs(currentBudget.ventas));
-    } else {
-      setVentasInput('');
-    }
+    const initialVentas = currentBudget?.ventas || 0;
+    // Set the input to a clean, unformatted number string or empty
+    setVentasInput(initialVentas > 0 ? String(initialVentas) : '');
   }, [currentMonth, last12Budgets]);
 
   const handleSave = async () => {
@@ -74,8 +71,9 @@ export default function VentasPage() {
     setCurrentMonth(budget.yearMonth);
   }
 
-  // Client-side validation for the save button
-  const isValidForSave = parseMoneyLoose(ventasInput) > 0 && !!currentMonth;
+  // Client-side validation for the save button.
+  // It does NOT depend on network state (isLoading, error).
+  const isValidForSave = parseMoneyLoose(ventasInput) > 0 && !!currentMonth && !isSaving;
 
 
   return (
@@ -109,12 +107,20 @@ export default function VentasPage() {
                 placeholder="1.500.000"
                 value={ventasInput}
                 onChange={(e) => setVentasInput(e.target.value)}
-                onBlur={(e) => setVentasInput(formatMoneyEs(parseMoneyLoose(e.target.value)))}
-                onFocus={(e) => setVentasInput(parseMoneyLoose(e.target.value).toString())}
+                onBlur={(e) => {
+                    const parsed = parseMoneyLoose(e.target.value);
+                    if (parsed > 0) {
+                        setVentasInput(formatMoneyEs(parsed));
+                    }
+                }}
+                onFocus={(e) => {
+                    const parsed = parseMoneyLoose(e.target.value);
+                    setVentasInput(parsed > 0 ? String(parsed) : '');
+                }}
                 disabled={isSaving}
-                aria-invalid={!isValidForSave}
+                aria-invalid={!isValidForSave && !!ventasInput}
               />
-               {!isValidForSave && (
+               {parseMoneyLoose(ventasInput) <= 0 && (
                 <p className="text-xs text-muted-foreground">
                   Ingrese un número entero (sin $).
                 </p>
@@ -122,7 +128,7 @@ export default function VentasPage() {
             </div>
           </CardContent>
           <CardFooter>
-            <Button onClick={handleSave} className="w-full" disabled={!isValidForSave || isSaving}>
+            <Button onClick={handleSave} className="w-full" disabled={!isValidForSave}>
               {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {isSaving ? 'Guardando...' : 'Guardar Ventas'}
             </Button>
