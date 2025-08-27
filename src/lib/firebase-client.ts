@@ -16,15 +16,19 @@ const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
 // Use initializeFirestore to enable long polling
 const db = initializeFirestore(app, {
-  experimentalAutoDetectLongPolling: true,
+  experimentalForceLongPolling: true,
 });
 
 if (process.env.NODE_ENV === 'development') {
   try {
     connectFirestoreEmulator(db, 'localhost', 8080);
-    console.log("Connected to Firestore emulator");
+    console.log("Successfully connected to Firestore emulator");
   } catch (error) {
-    console.error("Error connecting to Firestore emulator:", error);
+    console.error("*******************************************************");
+    console.error("Could not connect to Firestore emulator.");
+    console.error("Please ensure the emulator is running.");
+    console.error("Run 'firebase emulators:start --only firestore'");
+    console.error("*******************************************************");
   }
 }
 
