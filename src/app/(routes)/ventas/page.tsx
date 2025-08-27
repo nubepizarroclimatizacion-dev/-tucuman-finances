@@ -49,8 +49,9 @@ export default function VentasPage() {
 
   // Fetch settings
   useEffect(() => {
+    if (!db) return;
     const settingsRef = doc(db, 'settings', 'global');
-    const unsubscribe = safeOnSnapshot(settingsRef, (docSnap) => {
+    const unsubscribe = safeOnSnapshot(settingsRef, (docSnap: any) => {
       if (docSnap.exists()) {
         setSettings(docSnap.data() as SettingsGlobal);
         setSettingsFound(true);
@@ -58,16 +59,22 @@ export default function VentasPage() {
         setSettings(null);
         setSettingsFound(false);
       }
-    }, (error) => {
+    }, (error: Error) => {
       console.error("Error fetching settings, using defaults.", error);
       setSettings(null);
       setSettingsFound(false);
     });
-    return unsubscribe;
+    return () => {
+      if (unsubscribe) unsubscribe();
+    };
   }, []);
 
   // Fetch last 12 monthly budgets
   useEffect(() => {
+    if (!db) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     const budgetsQuery = query(
       collection(db, 'presupuestoMensual'),
@@ -75,19 +82,21 @@ export default function VentasPage() {
       limit(12)
     );
 
-    const unsubscribe = safeOnSnapshot(budgetsQuery, (snapshot) => {
+    const unsubscribe = safeOnSnapshot(budgetsQuery, (snapshot: any) => {
       const budgets: PresupuestoMensual[] = [];
-      snapshot.forEach((doc) => {
+      snapshot.forEach((doc: any) => {
         budgets.push({ yearMonth: doc.id, ...doc.data() } as PresupuestoMensual);
       });
       setMonthlyBudgets(budgets);
       setLoading(false);
-    }, (error) => {
+    }, (error: Error) => {
         console.error("Error fetching monthly budgets: ", error);
         setLoading(false);
     });
 
-    return unsubscribe;
+    return () => {
+      if (unsubscribe) unsubscribe();
+    };
   }, []);
 
   // Effect to update form when a month is selected from the table
@@ -101,6 +110,7 @@ export default function VentasPage() {
   }, [currentMonth, monthlyBudgets]);
 
   const handleSave = async () => {
+    if (!db) return;
     const effectiveSettings = settings || { porcentajeComprasSobreVentas: 0.8 };
 
     if (!currentMonth || !ventasAmount) {
@@ -292,5 +302,3 @@ export default function VentasPage() {
     </div>
   );
 }
-
-    

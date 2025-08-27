@@ -1,5 +1,5 @@
 'use client';
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   Card,
   CardContent,
@@ -81,6 +81,10 @@ export default function CompromisosPage() {
 
   
   useEffect(() => {
+    if (!db) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     const yyyyMM = format(currentDate, 'yyyy-MM');
     const firstDayOfMonth = `${yyyyMM}-01`;
@@ -131,6 +135,7 @@ export default function CompromisosPage() {
   };
   
   const handleSaveChanges = async () => {
+    if (!db) return;
     if (Object.keys(editedCommitments).length === 0) {
       toast({ title: "No hay cambios", description: "No hay nada que guardar." });
       return;
@@ -324,5 +329,3 @@ export default function CompromisosPage() {
     </Card>
   );
 }
-
-    

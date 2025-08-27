@@ -67,26 +67,35 @@ export default function PresupuestoPage() {
 
   // Fetch settings
   useEffect(() => {
+    if (!db) {
+      return;
+    }
     const settingsRef = doc(db, 'settings', 'global');
-    const unsubscribe = safeOnSnapshot(settingsRef, (docSnap) => {
+    const unsubscribe = safeOnSnapshot(settingsRef, (docSnap: any) => {
       if (docSnap.exists()) {
         setSettings(docSnap.data() as SettingsGlobal);
       } else {
         setSettings(null); // Explicitly set to null if not found
       }
     });
-    return unsubscribe;
+    return () => {
+      if (unsubscribe) unsubscribe();
+    };
   }, []);
 
   // Fetch data for the selected month
   useEffect(() => {
+    if (!db) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     const unsubscribes: (() => void)[] = [];
 
     // Presupuesto Mensual (Ventas)
     const budgetRef = doc(db, 'presupuestoMensual', yearMonth);
     unsubscribes.push(
-      safeOnSnapshot(budgetRef, (docSnap) => {
+      safeOnSnapshot(budgetRef, (docSnap: any) => {
         if (docSnap.exists()) {
           setPresupuestoMensual(docSnap.data() as PresupuestoMensual);
         } else {
@@ -102,9 +111,9 @@ export default function PresupuestoPage() {
       where('dateTS', '<=', Timestamp.fromDate(monthEnd))
     );
     unsubscribes.push(
-      safeOnSnapshot(compromisosQuery, (snapshot) => {
+      safeOnSnapshot(compromisosQuery, (snapshot: any) => {
         const totalPlan = snapshot.docs.reduce(
-          (sum, doc) => sum + (doc.data() as CompromisoDiario).plan,
+          (sum: number, doc: any) => sum + (doc.data() as CompromisoDiario).plan,
           0
         );
         setCompromisosMes(totalPlan);
@@ -128,9 +137,9 @@ export default function PresupuestoPage() {
       );
     }
     unsubscribes.push(
-      safeOnSnapshot(comprasQuery, (snapshot) => {
+      safeOnSnapshot(comprasQuery, (snapshot: any) => {
         const totalCompras = snapshot.docs.reduce(
-          (sum, doc) => sum + (doc.data() as Presupuesto).importeTotal,
+          (sum: number, doc: any) => sum + (doc.data() as Presupuesto).importeTotal,
           0
         );
         setComprasMes(totalCompras);
@@ -345,5 +354,3 @@ export default function PresupuestoPage() {
     </TooltipProvider>
   );
 }
-
-    

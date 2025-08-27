@@ -31,7 +31,9 @@ export default function ConnectionBanner() {
         setIsClientOnline(navigator.onLine);
     }
 
-    return unsubscribe;
+    return () => {
+        if(unsubscribe) unsubscribe();
+    }
   }, [toast]);
 
   const handleRetry = async () => {
@@ -70,5 +72,3 @@ export default function ConnectionBanner() {
     </div>
   );
 }
-
-    

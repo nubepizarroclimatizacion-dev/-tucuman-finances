@@ -16,10 +16,16 @@ type ErrorCallback = (error: Error) => void;
  * @returns An unsubscribe function, or undefined if setup fails.
  */
 export function safeOnSnapshot<T extends DocumentData>(
-  ref: Query<T> | DocumentReference<T>,
+  ref: Query<T> | DocumentReference<T> | null,
   onNext: NextCallback<any>,
   onError?: ErrorCallback
 ): Unsubscribe | undefined {
+  if (!ref) {
+    console.warn("safeOnSnapshot called with a null reference. Aborting.");
+    if (onError) onError(new Error("Query or document reference is null."));
+    return;
+  }
+
   const { markUnavailable, markOnline } = useConnectivityStore.getState();
   let retries = 0;
   let unsubscribe: Unsubscribe | null = null;
@@ -36,9 +42,6 @@ export function safeOnSnapshot<T extends DocumentData>(
         },
         (error: any) => {
           console.error("onSnapshot error:", error.code, error.message);
-          if (onError) {
-            onError(error);
-          }
 
           if (error.code === 'unavailable') {
             markUnavailable();
@@ -58,6 +61,10 @@ export function safeOnSnapshot<T extends DocumentData>(
                 console.log("Attempting to re-establish snapshot listener...");
                 setupSubscription();
             }, delay);
+          } else {
+             if (onError) {
+                onError(error);
+             }
           }
         }
       );
@@ -78,5 +85,3 @@ export function safeOnSnapshot<T extends DocumentData>(
     }
   };
 }
-
-    

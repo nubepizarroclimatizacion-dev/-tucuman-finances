@@ -11,8 +11,14 @@ interface ConnectivityState {
 export const useConnectivityStore = create<ConnectivityState>((set) => ({
   isOffline: false,
   lastUnavailableAt: undefined,
-  markUnavailable: () => set({ isOffline: true, lastUnavailableAt: Date.now() }),
-  markOnline: () => set({ isOffline: false }),
+  markUnavailable: () => set((state) => {
+    if (state.isOffline) return {}; // Avoid unnecessary re-renders
+    console.warn("Connectivity store marked as UNAVAILABLE.");
+    return { isOffline: true, lastUnavailableAt: Date.now() };
+  }),
+  markOnline: () => set((state) => {
+    if (!state.isOffline) return {}; // Avoid unnecessary re-renders
+    console.log("Connectivity store marked as ONLINE.");
+    return { isOffline: false };
+  }),
 }));
-
-    

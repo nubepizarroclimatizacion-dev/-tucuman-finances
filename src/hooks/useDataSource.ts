@@ -45,6 +45,10 @@ function useGenericData<T>(
         setLoading(true); // Show loader while fetching from proxy
         return;
     }
+    if (!db) {
+        setLoading(false);
+        return;
+    }
 
     const unsubscribe = safeOnSnapshot(clientQuery, (snapshot: any) => {
         // This needs to be adapted based on whether it's a doc or collection
@@ -64,7 +68,9 @@ function useGenericData<T>(
     return () => {
         if (unsubscribe) unsubscribe();
     };
-  }, [isOffline, clientQuery, initialState]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOffline, proxyUrl, initialState]); // Note: clientQuery is not stable, so we don't include it. This might need refinement.
+
 
   // Update data from proxy if we are in offline mode
   useEffect(() => {
@@ -84,7 +90,7 @@ function useGenericData<T>(
 
 // Example usage for a specific data type
 export function useVentasMes(yearMonth: string) {
-    const clientQuery = doc(db, 'presupuestoMensual', yearMonth);
+    const clientQuery = db ? doc(db, 'presupuestoMensual', yearMonth) : null;
     const proxyUrl = `/api/firestore-proxy/ventas?ym=${yearMonth}`;
     const { data, loading } = useGenericData<{ventas: number}>(clientQuery, proxyUrl, { ventas: 0 });
 
@@ -98,7 +104,7 @@ export function usePresupuestoData(yearMonth: string, includeOnlyAuthorized: boo
     const proxyUrl = `/api/firestore-proxy/presupuesto?ym=${yearMonth}&soloAut=${includeOnlyAuthorized}`;
     
     // Use SWR for the proxy fallback
-    const { data: proxyData, isLoading: proxyLoading } = useSWR(isOffline ? proxyUrl : null, fetcher);
+    const { data: proxyData, isLoading: proxyLoading, error: proxyError } = useSWR(isOffline ? proxyUrl : null, fetcher);
 
     const [clientData, setClientData] = useState({
         settings: null as SettingsGlobal | null,
@@ -115,6 +121,11 @@ export function usePresupuestoData(yearMonth: string, includeOnlyAuthorized: boo
             return;
         }
 
+        if (!db) {
+            setLoading(false);
+            return;
+        }
+
         setLoading(true);
         const monthStart = startOfMonth(new Date(`${yearMonth}-02`));
         const monthEnd = endOfMonth(new Date(`${yearMonth}-02`));
@@ -122,19 +133,19 @@ export function usePresupuestoData(yearMonth: string, includeOnlyAuthorized: boo
         const unsubs: (()=>void)[] = [];
 
         // Settings
-        unsubs.push(safeOnSnapshot(doc(db, 'settings', 'global'), snap => {
+        unsubs.push(safeOnSnapshot(doc(db, 'settings', 'global'), (snap: any) => {
             setClientData(prev => ({...prev, settings: snap.exists() ? snap.data() as SettingsGlobal : null}));
         }));
         
         // Presupuesto (Ventas)
-        unsubs.push(safeOnSnapshot(doc(db, 'presupuestoMensual', yearMonth), snap => {
+        unsubs.push(safeOnSnapshot(doc(db, 'presupuestoMensual', yearMonth), (snap: any) => {
             setClientData(prev => ({...prev, presupuestoMensual: snap.exists() ? snap.data() as PresupuestoMensual : null}));
         }));
 
         // Compromisos
         const qCompromisos = query(collection(db, 'compromisosDiarios'), where('dateTS', '>=', Timestamp.fromDate(monthStart)), where('dateTS', '<=', Timestamp.fromDate(monthEnd)));
-        unsubs.push(safeOnSnapshot(qCompromisos, snap => {
-            const total = snap.docs.reduce((sum, doc) => sum + (doc.data() as CompromisoDiario).plan, 0);
+        unsubs.push(safeOnSnapshot(qCompromisos, (snap: any) => {
+            const total = snap.docs.reduce((sum: number, doc: any) => sum + (doc.data() as CompromisoDiario).plan, 0);
             setClientData(prev => ({...prev, compromisosMes: total}));
         }));
 
@@ -146,8 +157,8 @@ export function usePresupuestoData(yearMonth: string, includeOnlyAuthorized: boo
         } else {
             qCompras = baseQuery;
         }
-        unsubs.push(safeOnSnapshot(qCompras, snap => {
-            const total = snap.docs.reduce((sum, doc) => sum + (doc.data() as Presupuesto).importeTotal, 0);
+        unsubs.push(safeOnSnapshot(qCompras, (snap: any) => {
+            const total = snap.docs.reduce((sum: number, doc: any) => sum + (doc.data() as Presupuesto).importeTotal, 0);
             setClientData(prev => ({...prev, comprasMes: total}));
         }));
 
@@ -162,10 +173,9 @@ export function usePresupuestoData(yearMonth: string, includeOnlyAuthorized: boo
     }, [isOffline, yearMonth, includeOnlyAuthorized, proxyLoading]);
 
     if (isOffline) {
+        if(proxyError) console.error("Proxy fetch error for presupuesto", proxyError);
         return { data: proxyData, loading: proxyLoading };
     }
 
     return { data: clientData, loading };
 }
-
-    
