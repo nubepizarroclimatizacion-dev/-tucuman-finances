@@ -1,12 +1,10 @@
-'use client';
-import { useState, useEffect, useCallback } from 'react';
+// src/app/dashboard/page.tsx
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-  CardFooter,
 } from '@/components/ui/card';
 import {
   Table,
@@ -16,249 +14,90 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Skeleton } from '@/components/ui/skeleton';
-import { format, parse } from 'date-fns';
-import { es } from 'date-fns/locale';
-import { AlertTriangle, Loader2 } from 'lucide-react';
-import { PresupuestoMensual } from '@/lib/schemas';
-import { formatMoneyEs, parseMoneyLoose } from '@/utils/money';
-import { ymToId } from '@/lib/utils/ids';
-import { useToast } from '@/hooks/use-toast';
+import PaymentsBar from '@/components/charts/PaymentsBar.client';
+import { formatAR } from '@/utils/dates';
 
-// --- API Client ---
-async function apiGetResumen(limit = 12): Promise<{ok: boolean, offline: boolean, items: PresupuestoMensual[], error?: string}> {
-  const res = await fetch(`/api/ventas?limit=${limit}`, { cache: 'no-store' });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || res.statusText || 'Error al obtener el resumen de ventas');
-  }
-  return data;
-}
+export const runtime = 'nodejs';
+export const revalidate = 0;
 
-async function apiSaveVentas(yearMonth: string, ventas: number) {
-  const res = await fetch('/api/ventas', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ yearMonth, ventas }),
-    cache: 'no-store',
-  });
-  if (!res.ok) {
-    const errorBody = await res.json().catch(() => ({}));
-    throw new Error(errorBody.error || res.statusText || 'Error al guardar las ventas');
-  }
-  return await res.json();
-}
+// Mock data, in a real app this would come from a data source
+const upcomingPayments = [
+  {
+    id: '1',
+    proveedorNombre: 'Proveedor A',
+    nroPedido: 'P-00123',
+    vencimiento: new Date('2025-08-25T12:00:00'),
+    importe: 50000,
+  },
+  {
+    id: '2',
+    proveedorNombre: 'Proveedor B',
+    nroPedido: 'P-00124',
+    vencimiento: new Date('2025-08-28T12:00:00'),
+    importe: 75500,
+  },
+  {
+    id: '3',
+    proveedorNombre: 'Proveedor C',
+    nroPedido: 'P-00125',
+    vencimiento: new Date('2025-09-02T12:00:00'),
+    importe: 120000,
+  },
+];
 
+const weeklySpending = [
+  { label: 'Semana 1', total: 150000 },
+  { label: 'Semana 2', total: 220500 },
+  { label: 'Semana 3', total: 89000 },
+  { label: 'Semana 4', total: 310200 },
+];
 
-export default function VentasPage() {
-  const [currentMonth, setCurrentMonth] = useState(format(new Date(), 'yyyy-MM'));
-  const [ventasInput, setVentasInput] = useState('');
-  
-  const [summary, setSummary] = useState<{
-    items: PresupuestoMensual[];
-    isLoading: boolean;
-    error: string | null;
-    isOffline: boolean;
-  }>({
-    items: [],
-    isLoading: true,
-    error: null,
-    isOffline: false,
-  });
-
-  const [isSaving, setIsSaving] = useState(false);
-  const { toast } = useToast();
-
-  const fetchResumen = useCallback(async () => {
-    setSummary(prev => ({ ...prev, isLoading: true, error: null }));
-    try {
-      const data = await apiGetResumen(12);
-      setSummary({ 
-        items: data.items, 
-        isLoading: false, 
-        error: data.error || null,
-        isOffline: data.offline 
-      });
-    } catch (e: any) {
-      setSummary({ 
-        items: [], 
-        isLoading: false, 
-        error: e.message || 'No se pudo cargar el resumen de ventas.',
-        isOffline: true,
-      });
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchResumen();
-  }, [fetchResumen]);
-  
-  useEffect(() => {
-    const currentBudget = summary.items.find(b => b.yearMonth === currentMonth);
-    const initialVentas = currentBudget?.ventas || 0;
-    
-    if (!isSaving) {
-       setVentasInput(initialVentas > 0 ? formatMoneyEs(initialVentas) : '');
-    }
-  }, [currentMonth, summary.items, isSaving]);
-
-
-  const handleSave = async () => {
-    const amount = parseMoneyLoose(ventasInput);
-    if (amount <= 0 || isSaving) return;
-    
-    setIsSaving(true);
-    try {
-      await apiSaveVentas(currentMonth, amount);
-      toast({ title: 'Guardado', description: 'Las ventas del mes se han actualizado.' });
-      await fetchResumen();
-    } catch (e: any) {
-      toast({
-        variant: 'destructive',
-        title: 'Error al Guardar',
-        description: e.message || 'No se pudo conectar con el servidor.',
-      });
-    } finally {
-      setIsSaving(false);
-    }
-  };
-  
-  const formatMonthForDisplay = (yearMonth: string) => {
-    try {
-      const date = parse(yearMonth, 'yyyy-MM', new Date());
-      return format(date, 'MMMM yyyy', { locale: es });
-    } catch (e) {
-      return yearMonth;
-    }
-  };
-  
-  const handleRowClick = (budget: PresupuestoMensual) => {
-    setCurrentMonth(budget.yearMonth);
-  }
-
-  const isValidForSave = parseMoneyLoose(ventasInput) > 0 && !!currentMonth && !isSaving;
-
+export default function DashboardPage() {
   return (
-    <div className="grid gap-6 md:grid-cols-3">
-      {/* Left Panel: Form */}
-      <div className="md:col-span-1">
-        <Card>
-          <CardHeader>
-            <CardTitle>Cargar Ventas del Mes</CardTitle>
-            <CardDescription>
-              Ingrese el monto total de ventas para un mes específico.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="month">Mes</Label>
-              <Input
-                id="month"
-                type="month"
-                value={currentMonth}
-                onChange={(e) => setCurrentMonth(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="amount">Ventas del Mes</Label>
-              <Input
-                id="amount"
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9.,]*"
-                autoComplete="off"
-                placeholder="1.500.000"
-                value={ventasInput}
-                onChange={(e) => setVentasInput(e.target.value)}
-                onBlur={(e) => {
-                    const parsed = parseMoneyLoose(e.target.value);
-                    if (parsed > 0) {
-                        setVentasInput(formatMoneyEs(parsed));
-                    }
-                }}
-                onFocus={(e) => {
-                    const parsed = parseMoneyLoose(e.target.value);
-                    setVentasInput(parsed > 0 ? String(parsed) : '');
-                }}
-                disabled={isSaving}
-                aria-invalid={!isValidForSave && !!ventasInput}
-              />
-               {parseMoneyLoose(ventasInput) <= 0 && !!ventasInput && (
-                <p className="text-xs text-muted-foreground">
-                  Ingrese un número entero positivo (sin $).
-                </p>
-              )}
-            </div>
-          </CardContent>
-          <CardFooter>
-            <Button onClick={handleSave} className="w-full" disabled={!isValidForSave}>
-              {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {isSaving ? 'Guardando...' : 'Guardar Ventas'}
-            </Button>
-          </CardFooter>
-        </Card>
-      </div>
-
-      {/* Right Panel: Summary */}
-      <div className="md:col-span-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Resumen de Ventas Mensuales</CardTitle>
-            <CardDescription>
-              Últimos 12 meses registrados. Haga clic en una fila para editar.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {summary.isOffline && (
-                <Alert variant="destructive" className="mb-4 bg-amber-100 border-amber-300 text-amber-800 [&>svg]:text-amber-800">
-                    <AlertTriangle className="h-4 w-4" />
-                    <AlertTitle>Modo sin conexión</AlertTitle>
-                    <AlertDescription>
-                        No se pudo consultar el servidor. {summary.error}
-                        <Button variant="link" className="p-0 h-auto ml-2 text-amber-900" onClick={fetchResumen}>Reintentar</Button>
-                    </AlertDescription>
-                </Alert>
-            )}
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Mes</TableHead>
-                  <TableHead className="text-right">Ventas</TableHead>
+    <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+      <Card className="lg:col-span-2">
+        <CardHeader>
+          <CardTitle>Gastos de la Semana</CardTitle>
+          <CardDescription>
+            Total de gastos por semana del mes actual.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <PaymentsBar data={weeklySpending} />
+        </CardContent>
+      </Card>
+      <Card className="lg:col-span-2">
+        <CardHeader>
+          <CardTitle>Próximos Vencimientos</CardTitle>
+          <CardDescription>
+            Pagos programados para los próximos 15 días.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Proveedor</TableHead>
+                <TableHead>Vencimiento</TableHead>
+                <TableHead className="text-right">Importe</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {upcomingPayments.map((p) => (
+                <TableRow key={p.id}>
+                  <TableCell className="font-medium">
+                    {p.proveedorNombre}
+                  </TableCell>
+                  <TableCell>{formatAR(p.vencimiento, 'dd/MM/yy')}</TableCell>
+                  <TableCell className="text-right">
+                    ${p.importe.toLocaleString('es-AR')}
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {summary.isLoading ? (
-                  Array.from({ length: 5 }).map((_, index) => (
-                    <TableRow key={index}>
-                      <TableCell><Skeleton className="h-5 w-24" /></TableCell>
-                      <TableCell><Skeleton className="h-5 w-32 float-right" /></TableCell>
-                    </TableRow>
-                  ))
-                ) : summary.items.length > 0 ? (
-                  summary.items.map((budget) => (
-                    <TableRow key={budget.yearMonth} onClick={() => handleRowClick(budget)} className="cursor-pointer hover:bg-muted/50">
-                      <TableCell className="font-medium capitalize">{formatMonthForDisplay(budget.yearMonth)}</TableCell>
-                      <TableCell className="text-right">{budget.ventas ? formatMoneyEs(budget.ventas) : '-'}</TableCell>
-                    </TableRow>
-                  ))
-                ) : (
-                   !summary.isOffline && (
-                     <TableRow>
-                        <TableCell colSpan={3} className="text-center h-24 text-muted-foreground">
-                            No hay datos de ventas mensuales.
-                        </TableCell>
-                    </TableRow>
-                   )
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      </div>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
     </div>
   );
 }

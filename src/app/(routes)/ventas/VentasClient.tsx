@@ -26,6 +26,7 @@ import { es } from 'date-fns/locale';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { PresupuestoMensual } from '@/lib/schemas';
 import { formatMoneyEs, parseMoneyLoose } from '@/utils/money';
+import { ymToId } from '@/lib/utils/ids';
 import { useToast } from '@/hooks/use-toast';
 
 // --- API Client ---
@@ -117,7 +118,7 @@ export default function VentasClient() {
 
   const handleSave = async () => {
     const amount = parseMoneyLoose(ventasInput);
-    if (amount <= 0 || isSaving) return;
+    if (amount < 0 || isSaving) return;
     
     setIsSaving(true);
     try {
