@@ -6,20 +6,20 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const projectId = getResolvedProjectId();
-    // This will trigger initialization and set the degraded flag if it fails
+    // Attempt to initialize and get the DB instance. This will set the degraded flag if it fails.
     await getAdminDb(); 
     
+    // Return the current state.
     return NextResponse.json({ 
         ok: !isAdminDegraded(), 
         adminDegraded: isAdminDegraded(),
-        projectId 
+        projectId: getResolvedProjectId() 
     });
   } catch (e: any) {
-    // This catch is for synchronous errors during initialization
+    // This catch is for unexpected synchronous errors during the process.
     return NextResponse.json({ 
         ok: false, 
-        adminDegraded: true, // If we're here, it's definitely degraded
+        adminDegraded: true, // If we're in the catch block, it's definitely degraded.
         error: String(e?.message || e),
         projectId: getResolvedProjectId()
     }, { status: 500 });

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminDb, isAdminDegraded } from "@/lib/firebase-admin";
-import { ymToId } from "@/lib/ids";
+import { ymToId } from "@/lib/utils/ids";
 import { PresupuestoMensual } from "@/lib/schemas";
 
 export const runtime = "nodejs";
@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   try {
     const db = await getAdminDb();
+    
     if (!db || isAdminDegraded()) {
       return NextResponse.json({ ok: true, offline: true, items: [] });
     }
@@ -28,8 +29,14 @@ export async function GET(req: Request) {
   
   } catch (e: any) {
     console.error("[API /ventas GET] Error fetching sales summaries:", e);
-    // If query fails for reasons other than initialization, also report as offline/degraded
-    return NextResponse.json({ ok: true, offline: true, items: [], error: "No se pudo obtener el resumen de ventas. " + String(e?.message || e) });
+    // If a query fails for reasons other than initialization, we also report it as an offline/degraded state
+    // to the client, which is a safe fallback.
+    return NextResponse.json({ 
+        ok: true, 
+        offline: true, 
+        items: [], 
+        error: "No se pudo obtener el resumen de ventas. " + String(e?.message || e) 
+    });
   }
 }
 
@@ -38,7 +45,8 @@ export async function POST(req: Request) {
   try {
     const db = await getAdminDb();
     if (!db || isAdminDegraded()) {
-        // This indicates a server/credential failure, not a client error
+        // This indicates a server/credential failure, not a client error.
+        // Respond with 503 Service Unavailable to indicate the server is not ready.
         return NextResponse.json({ error: "El servidor no está disponible para procesar la solicitud." }, { status: 503 });
     }
     
@@ -52,6 +60,7 @@ export async function POST(req: Request) {
 
     const docRef = db.collection("presupuestoMensual").doc(ymId);
 
+    // Set the data, merging it with any existing document to preserve other fields.
     await docRef.set(
       {
         yearMonth: ymId,
