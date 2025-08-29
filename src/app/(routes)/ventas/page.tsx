@@ -35,6 +35,7 @@ async function apiGetResumen(limit = 12): Promise<{ok: boolean, offline: boolean
   // The API now returns 200 even on handled errors, so we parse the body.
   const data = await res.json();
   if (!res.ok) {
+    // This handles network errors or non-2xx responses that weren't the graceful degradation case
     throw new Error(data.error || res.statusText || 'Error al obtener el resumen de ventas');
   }
   return data;
@@ -85,6 +86,7 @@ export default function VentasPage() {
         isOffline: data.offline 
       });
     } catch (e: any) {
+      // This will catch fetch-level errors (e.g. network down)
       setSummary({ 
         items: [], 
         isLoading: false, 
@@ -99,10 +101,12 @@ export default function VentasPage() {
   }, [fetchResumen]);
   
   useEffect(() => {
+    // Find the budget for the currently selected month from the summary list
     const currentBudget = summary.items.find(b => b.yearMonth === currentMonth);
     const initialVentas = currentBudget?.ventas || 0;
     
-    // Only update input if it's not currently being edited or saving
+    // Only update the input if it's not currently being edited or in the middle of saving.
+    // This prevents the input from being overwritten by a refetch while the user is typing.
     if (!isSaving) {
        setVentasInput(initialVentas > 0 ? formatMoneyEs(initialVentas) : '');
     }
@@ -117,6 +121,7 @@ export default function VentasPage() {
     try {
       await apiSaveVentas(currentMonth, amount);
       toast({ title: 'Guardado', description: 'Las ventas del mes se han actualizado.' });
+      // After a successful save, refetch the summary to show the new data
       await fetchResumen();
     } catch (e: any) {
       toast({
@@ -134,11 +139,13 @@ export default function VentasPage() {
       const date = parse(yearMonth, 'yyyy-MM', new Date());
       return format(date, 'MMMM yyyy', { locale: es });
     } catch (e) {
+      // Fallback for invalid format
       return yearMonth;
     }
   };
   
   const handleRowClick = (budget: PresupuestoMensual) => {
+    // When a user clicks a row in the summary table, set the form to that month.
     setCurrentMonth(budget.yearMonth);
   }
 
@@ -146,6 +153,7 @@ export default function VentasPage() {
 
   return (
     <div className="grid gap-6 md:grid-cols-3">
+      {/* Left Panel: Form */}
       <div className="md:col-span-1">
         <Card>
           <CardHeader>
@@ -176,12 +184,14 @@ export default function VentasPage() {
                 value={ventasInput}
                 onChange={(e) => setVentasInput(e.target.value)}
                 onBlur={(e) => {
+                    // On blur, format the number for better readability
                     const parsed = parseMoneyLoose(e.target.value);
                     if (parsed > 0) {
                         setVentasInput(formatMoneyEs(parsed));
                     }
                 }}
                 onFocus={(e) => {
+                    // On focus, show the raw number for easy editing
                     const parsed = parseMoneyLoose(e.target.value);
                     setVentasInput(parsed > 0 ? String(parsed) : '');
                 }}
@@ -204,6 +214,7 @@ export default function VentasPage() {
         </Card>
       </div>
 
+      {/* Right Panel: Summary */}
       <div className="md:col-span-2">
         <Card>
           <CardHeader>
@@ -246,6 +257,7 @@ export default function VentasPage() {
                     </TableRow>
                   ))
                 ) : (
+                   // Only show "No data" if we are online and there's truly nothing.
                    !summary.isOffline && (
                      <TableRow>
                         <TableCell colSpan={3} className="text-center h-24 text-muted-foreground">

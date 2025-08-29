@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getAdminDb } from "@/lib/firebase-admin";
+import { getAdminDb, isAdminDegraded } from "@/lib/firebase-admin";
 import { ymToId } from "@/lib/ids";
 import { PresupuestoMensual } from "@/lib/schemas";
 
@@ -10,13 +10,12 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   try {
     const db = await getAdminDb();
-    const { searchParams } = new URL(req.url);
-    const limit = Number(searchParams.get("limit") || 12);
-
-    if (!db) {
-      // Admin SDK is in a degraded state
+    if (!db || isAdminDegraded()) {
       return NextResponse.json({ ok: true, offline: true, items: [] });
     }
+
+    const { searchParams } = new URL(req.url);
+    const limit = Number(searchParams.get("limit") || 12);
 
     const snap = await db
       .collection("presupuestoMensual")
@@ -26,9 +25,10 @@ export async function GET(req: Request) {
 
     const items = snap.docs.map(d => d.data() as PresupuestoMensual);
     return NextResponse.json({ ok: true, offline: false, items }, { headers: { "Cache-Control": "no-store" } });
+  
   } catch (e: any) {
-    console.error("Error fetching sales summaries:", e);
-    // If query fails for other reasons, also report as offline/degraded
+    console.error("[API /ventas GET] Error fetching sales summaries:", e);
+    // If query fails for reasons other than initialization, also report as offline/degraded
     return NextResponse.json({ ok: true, offline: true, items: [], error: "No se pudo obtener el resumen de ventas. " + String(e?.message || e) });
   }
 }
@@ -37,7 +37,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const db = await getAdminDb();
-    if (!db) {
+    if (!db || isAdminDegraded()) {
         // This indicates a server/credential failure, not a client error
         return NextResponse.json({ error: "El servidor no está disponible para procesar la solicitud." }, { status: 503 });
     }
@@ -62,9 +62,9 @@ export async function POST(req: Request) {
     );
 
     return NextResponse.json({ ok: true, id: ymId });
-  } catch (e: any)
-   {
-    console.error("Error saving sales:", e);
+  
+  } catch (e: any) {
+    console.error("[API /ventas POST] Error saving sales:", e);
     return NextResponse.json({ error: "No se pudieron guardar las ventas. " + String(e?.message || e) }, { status: 500 });
   }
 }

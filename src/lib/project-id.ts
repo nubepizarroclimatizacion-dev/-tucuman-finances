@@ -23,7 +23,7 @@ function tryMetadataServer(): Promise<string | null> {
       const req = http.request(urls[i], {
         method: "GET",
         headers: { "Metadata-Flavor": "Google" },
-        timeout: 500, // Short timeout
+        timeout: 200, // Short timeout
       }, (res) => {
         if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
           let data = "";
@@ -34,6 +34,7 @@ function tryMetadataServer(): Promise<string | null> {
         }
       });
       req.on("error", () => tryOne(i + 1));
+      req.on("timeout", () => req.destroy());
       req.end();
     };
     tryOne(0);
