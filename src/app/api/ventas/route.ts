@@ -1,76 +1,37 @@
-import { NextResponse } from "next/server";
-import { getAdminDb, isAdminDegraded } from "@/lib/firebase-admin";
-import { ymToId } from "@/lib/utils/ids";
-import { FieldValue } from "firebase-admin/firestore";
+import { NextResponse } from 'next/server';
+import { adminDb } from '@/lib/firebase-admin';
+import { FieldValue } from 'firebase-admin/firestore';
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
+export const runtime = 'nodejs';
 
-// GET ?limit=12  -> últimos N meses
 export async function GET(req: Request) {
-  try {
-    const db = await getAdminDb();
-    
-    if (!db || isAdminDegraded()) {
-      return NextResponse.json({ ok: true, offline: true, items: [] });
-    }
-
-    const { searchParams } = new URL(req.url);
-    const limit = Number(searchParams.get("limit") || 12);
-    const ym = searchParams.get("ym");
-
-    if (ym) {
-      const ymId = ymToId(ym);
-      if (!/^\d{4}-\d{2}$/.test(ymId)) {
-        return NextResponse.json({ error: "Invalid yearMonth format. Use YYYY-MM." }, { status: 400 });
-      }
-      const doc = await db.collection("ventasMensuales").doc(ymId).get();
-      if (!doc.exists) {
-        return NextResponse.json({ ventas: 0 });
-      }
-      return NextResponse.json(doc.data());
-    }
-
-    const snap = await db
-      .collection("presupuestoMensual")
-      .orderBy("yearMonth", "desc")
-      .limit(limit)
-      .get();
-
-    const items = snap.docs.map(d => d.data());
-    return NextResponse.json({ ok: true, offline: false, items }, { headers: { "Cache-Control": "no-store" } });
+  const url = new URL(req.url);
+  const ym = url.searchParams.get('ym'); // YYYY-MM
   
+  if (!ym || !/^\d{4}-\d{2}$/.test(ym)) {
+    return NextResponse.json({ error: 'Missing or invalid ym parameter. Use YYYY-MM format.' }, { status: 400 });
+  }
+
+  try {
+    const snap = await adminDb.collection('presupuestoMensual').doc(ym).get();
+    const data = snap.exists ? snap.data() : { ventas: 0 };
+    return NextResponse.json({ ym, ventas: data?.ventas ?? 0 });
   } catch (e: any) {
-    console.error("[API /ventas GET] Error fetching sales summaries:", e);
-    return NextResponse.json({ 
-        ok: true, 
-        offline: true, 
-        items: [], 
-        error: "No se pudo obtener el resumen de ventas. " + String(e?.message || e) 
-    });
+    console.error(`[API Ventas GET] Error fetching for ${ym}:`, e.message);
+    return NextResponse.json({ error: 'Server error' }, { status: 500 });
   }
 }
 
-// POST { ym: 'YYYY-MM', ventas: number }
 export async function POST(req: Request) {
   try {
-    const db = await getAdminDb();
-    if (!db || isAdminDegraded()) {
-        return NextResponse.json({ error: "El servidor no está disponible para procesar la solicitud." }, { status: 503 });
-    }
-    
     const body = await req.json();
-    const ymId = ymToId(body?.yearMonth);
-     if (!/^\d{4}-\d{2}$/.test(ymId)) {
-      return NextResponse.json({ error: "Invalid yearMonth format. Use YYYY-MM." }, { status: 400 });
-    }
-    const ventas = Number(body?.ventas || 0);
+    const { ym, ventas } = body;
 
-    if (!ventas || ventas <= 0) {
-      return NextResponse.json({ error: "El monto de ventas debe ser un número positivo." }, { status: 400 });
+    if (!ym || typeof ventas !== 'number' || !/^\d{4}-\d{2}$/.test(ym)) {
+      return NextResponse.json({ error: 'Invalid body. Required: { ym: "YYYY-MM", ventas: number }' }, { status: 400 });
     }
-    
-    const docRef = db.collection("ventasMensuales").doc(ymId);
+
+    const docRef = adminDb.collection('presupuestoMensual').doc(ym);
     const docSnap = await docRef.get();
 
     if (docSnap.exists) {
@@ -80,25 +41,16 @@ export async function POST(req: Request) {
         });
     } else {
         await docRef.set({
+            yearMonth: ym, // Also store the yearMonth in the doc
             ventas,
             createdAt: FieldValue.serverTimestamp(),
             updatedAt: FieldValue.serverTimestamp(),
-        });
+        }, { merge: true });
     }
-
-    // Also update the `presupuestoMensual` collection for consistency with the existing hooks
-    const presupuestoRef = db.collection("presupuestoMensual").doc(ymId);
-    await presupuestoRef.set({
-        yearMonth: ymId,
-        ventas,
-        actualizadoAt: FieldValue.serverTimestamp(),
-    }, { merge: true });
-
-
-    return NextResponse.json({ ok: true, id: ymId });
-  
+    
+    return NextResponse.json({ ok: true });
   } catch (e: any) {
-    console.error("[API /ventas POST] Error saving sales:", e);
-    return NextResponse.json({ error: "No se pudieron guardar las ventas. " + String(e?.message || e) }, { status: 500 });
+    console.error(`[API Ventas POST] Error saving:`, e.message);
+    return NextResponse.json({ error: 'Server error' }, { status: 500 });
   }
 }

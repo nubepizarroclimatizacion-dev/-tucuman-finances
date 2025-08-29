@@ -1,8 +1,5 @@
-
-'use client';
-import type { ReactNode } from 'react';
+import type { Metadata } from 'next';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import {
   LayoutGrid,
   Settings,
@@ -28,44 +25,18 @@ import { Button } from '@/components/ui/button';
 import { Toaster } from "@/components/ui/toaster";
 import { cn } from '@/lib/utils';
 import { Inter } from 'next/font/google';
+import Nav from '@/components/layout/Nav';
 
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans' });
 
-const navItems = [
-  { href: '/dashboard', label: 'Dashboard', icon: LayoutGrid },
-  { href: '/ventas', label: 'Ventas', icon: DollarSign },
-  { href: '/compras', label: 'Compras', icon: ShoppingCart },
-  { href: '/compromisos', label: 'Compromisos', icon: CalendarCheck },
-  { href: '/presupuesto', label: 'Presupuesto', icon: PiggyBank },
-  { href: '/configuracion', label: 'Configuración', icon: Settings },
-];
+export const metadata: Metadata = {
+  title: 'Tucumán Finances',
+  description: 'Gestión de finanzas y pagos.',
+};
 
-function Nav() {
-  const pathname = usePathname();
 
-  return (
-    <nav>
-      <SidebarMenu>
-        {navItems.map((item) => (
-          <SidebarMenuItem key={item.href}>
-            <SidebarMenuButton
-              asChild
-              isActive={pathname.startsWith(item.href)}
-            >
-              <Link href={item.href}>
-                <item.icon />
-                <span>{item.label}</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        ))}
-      </SidebarMenu>
-    </nav>
-  );
-}
-
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
 
   const firebaseDefaults = (() => {
     // Studio/GCP suele exponer FIREBASE_CONFIG como JSON string
