@@ -257,7 +257,7 @@ export default function VentasPage() {
               </TableBody>
             </Table>
           </CardContent>
-        </card>
+        </Card>
       </div>
     </div>
   );

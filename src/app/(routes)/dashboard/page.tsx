@@ -1,142 +1,264 @@
-
-'use server';
-import { DollarSign, ShoppingCart, TrendingUp, Landmark, CalendarClock, AlertTriangle, CheckCircle, Clock } from 'lucide-react';
+'use client';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Card,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
+  CardFooter,
 } from '@/components/ui/card';
-import PaymentsBar from '@/components/charts/PaymentsBar.client';
-import { cn } from '@/lib/utils';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
+import { format, parse } from 'date-fns';
+import { es } from 'date-fns/locale';
+import { AlertTriangle, Loader2 } from 'lucide-react';
+import { PresupuestoMensual } from '@/lib/schemas';
+import { formatMoneyEs, parseMoneyLoose } from '@/utils/money';
+import { ymToId } from '@/lib/utils/ids';
+import { useToast } from '@/hooks/use-toast';
 
+// --- API Client ---
+async function apiGetResumen(limit = 12): Promise<{ok: boolean, offline: boolean, items: PresupuestoMensual[], error?: string}> {
+  const res = await fetch(`/api/ventas?limit=${limit}`, { cache: 'no-store' });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error || res.statusText || 'Error al obtener el resumen de ventas');
+  }
+  return data;
+}
 
-const chartData = [
-    { label: "Enero", total: 450000 },
-    { label: "Febrero", total: 620000 },
-    { label: "Marzo", total: 580000 },
-    { label: "Abril", total: 710000 },
-    { label: "Mayo", total: 650000 },
-    { label: "Junio", total: 820000 },
-];
-
-// This should come from a server-side fetch to compromisosDiarios
-const kpiData = {
-  pagosHoy: { plan: 45000, pagado: 0 },
-  pagos7dias: { plan: 180500, pagado: 25000 },
-  pagos30dias: { plan: 730800, pagado: 210200 },
-  pagosMesRealizados: 410200,
-  compromisosMes: { plan: 620150.20, pagado: 410200 },
+async function apiSaveVentas(yearMonth: string, ventas: number) {
+  const res = await fetch('/api/ventas', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ yearMonth, ventas }),
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    const errorBody = await res.json().catch(() => ({}));
+    throw new Error(errorBody.error || res.statusText || 'Error al guardar las ventas');
+  }
+  return await res.json();
 }
 
 
-export default async function DashboardPage() {
-  const gapHoy = kpiData.pagosHoy.plan - kpiData.pagosHoy.pagado;
+export default function VentasPage() {
+  const [currentMonth, setCurrentMonth] = useState(format(new Date(), 'yyyy-MM'));
+  const [ventasInput, setVentasInput] = useState('');
   
+  const [summary, setSummary] = useState<{
+    items: PresupuestoMensual[];
+    isLoading: boolean;
+    error: string | null;
+    isOffline: boolean;
+  }>({
+    items: [],
+    isLoading: true,
+    error: null,
+    isOffline: false,
+  });
+
+  const [isSaving, setIsSaving] = useState(false);
+  const { toast } = useToast();
+
+  const fetchResumen = useCallback(async () => {
+    setSummary(prev => ({ ...prev, isLoading: true, error: null }));
+    try {
+      const data = await apiGetResumen(12);
+      setSummary({ 
+        items: data.items, 
+        isLoading: false, 
+        error: data.error || null,
+        isOffline: data.offline 
+      });
+    } catch (e: any) {
+      setSummary({ 
+        items: [], 
+        isLoading: false, 
+        error: e.message || 'No se pudo cargar el resumen de ventas.',
+        isOffline: true,
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchResumen();
+  }, [fetchResumen]);
+  
+  useEffect(() => {
+    const currentBudget = summary.items.find(b => b.yearMonth === currentMonth);
+    const initialVentas = currentBudget?.ventas || 0;
+    
+    if (!isSaving) {
+       setVentasInput(initialVentas > 0 ? formatMoneyEs(initialVentas) : '');
+    }
+  }, [currentMonth, summary.items, isSaving]);
+
+
+  const handleSave = async () => {
+    const amount = parseMoneyLoose(ventasInput);
+    if (amount <= 0 || isSaving) return;
+    
+    setIsSaving(true);
+    try {
+      await apiSaveVentas(currentMonth, amount);
+      toast({ title: 'Guardado', description: 'Las ventas del mes se han actualizado.' });
+      await fetchResumen();
+    } catch (e: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error al Guardar',
+        description: e.message || 'No se pudo conectar con el servidor.',
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+  
+  const formatMonthForDisplay = (yearMonth: string) => {
+    try {
+      const date = parse(yearMonth, 'yyyy-MM', new Date());
+      return format(date, 'MMMM yyyy', { locale: es });
+    } catch (e) {
+      return yearMonth;
+    }
+  };
+  
+  const handleRowClick = (budget: PresupuestoMensual) => {
+    setCurrentMonth(budget.yearMonth);
+  }
+
+  const isValidForSave = parseMoneyLoose(ventasInput) > 0 && !!currentMonth && !isSaving;
+
   return (
-    <div className="flex flex-col gap-6">
-      {/* KPIs */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+    <div className="grid gap-6 md:grid-cols-3">
+      {/* Left Panel: Form */}
+      <div className="md:col-span-1">
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Ventas del Mes</CardTitle>
-            <DollarSign className="h-4 w-4 text-muted-foreground" />
+          <CardHeader>
+            <CardTitle>Cargar Ventas del Mes</CardTitle>
+            <CardDescription>
+              Ingrese el monto total de ventas para un mes específico.
+            </CardDescription>
           </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">$1,250,430.00</div>
-            <p className="text-xs text-muted-foreground">+15.2% vs mes anterior</p>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="month">Mes</Label>
+              <Input
+                id="month"
+                type="month"
+                value={currentMonth}
+                onChange={(e) => setCurrentMonth(e.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="amount">Ventas del Mes</Label>
+              <Input
+                id="amount"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9.,]*"
+                autoComplete="off"
+                placeholder="1.500.000"
+                value={ventasInput}
+                onChange={(e) => setVentasInput(e.target.value)}
+                onBlur={(e) => {
+                    const parsed = parseMoneyLoose(e.target.value);
+                    if (parsed > 0) {
+                        setVentasInput(formatMoneyEs(parsed));
+                    }
+                }}
+                onFocus={(e) => {
+                    const parsed = parseMoneyLoose(e.target.value);
+                    setVentasInput(parsed > 0 ? String(parsed) : '');
+                }}
+                disabled={isSaving}
+                aria-invalid={!isValidForSave && !!ventasInput}
+              />
+               {parseMoneyLoose(ventasInput) <= 0 && !!ventasInput && (
+                <p className="text-xs text-muted-foreground">
+                  Ingrese un número entero positivo (sin $).
+                </p>
+              )}
+            </div>
           </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Presupuesto Compras</CardTitle>
-            <ShoppingCart className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">$875,301.00</div>
-            <p className="text-xs text-muted-foreground">70% de las ventas</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Compromisos del Mes</CardTitle>
-            <Landmark className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">${kpiData.compromisosMes.plan.toLocaleString('es-AR')}</div>
-            <p className="text-xs text-muted-foreground">Total Planificado</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Disponible Compras</CardTitle>
-            <TrendingUp className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-green-600">$255,150.80</div>
-            <p className="text-xs text-muted-foreground">Presupuesto - Compromisos</p>
-          </CardContent>
+          <CardFooter>
+            <Button onClick={handleSave} className="w-full" disabled={!isValidForSave}>
+              {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isSaving ? 'Guardando...' : 'Guardar Ventas'}
+            </Button>
+          </CardFooter>
         </Card>
       </div>
 
-      {/* Payment Projections */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-         <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Pagos Hoy</CardTitle>
-            <AlertTriangle className={cn("h-4 w-4", gapHoy > 0 ? "text-red-500" : "text-muted-foreground")} />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">${kpiData.pagosHoy.plan.toLocaleString('es-AR')}</div>
-            <p className="text-xs text-muted-foreground">
-              {gapHoy > 0 
-                ? `Quedan $${gapHoy.toLocaleString('es-AR')} por pagar`
-                : 'Día cumplido'
-              }
-            </p>
-          </CardContent>
-        </Card>
-         <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Pagos Próx. 7 Días</CardTitle>
-            <CalendarClock className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">${kpiData.pagos7dias.plan.toLocaleString('es-AR')}</div>
-            <p className="text-xs text-muted-foreground">Planificado</p>
-          </CardContent>
-        </Card>
+      {/* Right Panel: Summary */}
+      <div className="md:col-span-2">
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Pagos Próx. 30 Días</CardTitle>
-            <Clock className="h-4 w-4 text-muted-foreground" />
+          <CardHeader>
+            <CardTitle>Resumen de Ventas Mensuales</CardTitle>
+            <CardDescription>
+              Últimos 12 meses registrados. Haga clic en una fila para editar.
+            </CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">${kpiData.pagos30dias.plan.toLocaleString('es-AR')}</div>
-            <p className="text-xs text-muted-foreground">Planificado</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Pagos del Mes (Cumplido)</CardTitle>
-            <CheckCircle className="h-4 w-4 text-green-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">${kpiData.compromisosMes.pagado.toLocaleString('es-AR')}</div>
-            <p className="text-xs text-muted-foreground">Pagos ya realizados</p>
+            {summary.isOffline && (
+                <Alert variant="destructive" className="mb-4 bg-amber-100 border-amber-300 text-amber-800 [&>svg]:text-amber-800">
+                    <AlertTriangle className="h-4 w-4" />
+                    <AlertTitle>Modo sin conexión</AlertTitle>
+                    <AlertDescription>
+                        No se pudo consultar el servidor. {summary.error}
+                        <Button variant="link" className="p-0 h-auto ml-2 text-amber-900" onClick={fetchResumen}>Reintentar</Button>
+                    </AlertDescription>
+                </Alert>
+            )}
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Mes</TableHead>
+                  <TableHead className="text-right">Ventas</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {summary.isLoading ? (
+                  Array.from({ length: 5 }).map((_, index) => (
+                    <TableRow key={index}>
+                      <TableCell><Skeleton className="h-5 w-24" /></TableCell>
+                      <TableCell><Skeleton className="h-5 w-32 float-right" /></TableCell>
+                    </TableRow>
+                  ))
+                ) : summary.items.length > 0 ? (
+                  summary.items.map((budget) => (
+                    <TableRow key={budget.yearMonth} onClick={() => handleRowClick(budget)} className="cursor-pointer hover:bg-muted/50">
+                      <TableCell className="font-medium capitalize">{formatMonthForDisplay(budget.yearMonth)}</TableCell>
+                      <TableCell className="text-right">{budget.ventas ? formatMoneyEs(budget.ventas) : '-'}</TableCell>
+                    </TableRow>
+                  ))
+                ) : (
+                   !summary.isOffline && (
+                     <TableRow>
+                        <TableCell colSpan={3} className="text-center h-24 text-muted-foreground">
+                            No hay datos de ventas mensuales.
+                        </TableCell>
+                    </TableRow>
+                   )
+                )}
+              </TableBody>
+            </Table>
           </CardContent>
         </Card>
       </div>
-
-      {/* Monthly Chart */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Proyección de Pagos Mensual</CardTitle>
-        </CardHeader>
-        <CardContent className="pl-2">
-           <PaymentsBar data={chartData} />
-        </CardContent>
-      </Card>
     </div>
   );
 }

@@ -1,21 +1,71 @@
-import type {Metadata} from 'next';
-import { Inter } from 'next/font/google';
-import './globals.css';
+
+'use client';
+import type { ReactNode } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import {
+  LayoutGrid,
+  Settings,
+  ShoppingCart,
+  Wallet,
+  CalendarCheck,
+  PiggyBank,
+  DollarSign,
+} from 'lucide-react';
+
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuItem,
+  SidebarMenuButton,
+  SidebarProvider,
+  SidebarTrigger,
+} from '@/components/ui/sidebar';
+import { Button } from '@/components/ui/button';
 import { Toaster } from "@/components/ui/toaster";
 import { cn } from '@/lib/utils';
+import { Inter } from 'next/font/google';
+
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans' });
 
-export const metadata: Metadata = {
-  title: 'Gestión de Pagos',
-  description: 'Aplicación para la gestión de compras y proyección de pagos.',
-};
+const navItems = [
+  { href: '/dashboard', label: 'Dashboard', icon: LayoutGrid },
+  { href: '/ventas', label: 'Ventas', icon: DollarSign },
+  { href: '/compras', label: 'Compras', icon: ShoppingCart },
+  { href: '/compromisos', label: 'Compromisos', icon: CalendarCheck },
+  { href: '/presupuesto', label: 'Presupuesto', icon: PiggyBank },
+  { href: '/configuracion', label: 'Configuración', icon: Settings },
+];
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+function Nav() {
+  const pathname = usePathname();
+
+  return (
+    <nav>
+      <SidebarMenu>
+        {navItems.map((item) => (
+          <SidebarMenuItem key={item.href}>
+            <SidebarMenuButton
+              asChild
+              isActive={pathname.startsWith(item.href)}
+            >
+              <Link href={item.href}>
+                <item.icon />
+                <span>{item.label}</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        ))}
+      </SidebarMenu>
+    </nav>
+  );
+}
+
+export default function RootLayout({ children }: { children: ReactNode }) {
 
   const firebaseDefaults = (() => {
     // Studio/GCP suele exponer FIREBASE_CONFIG como JSON string
@@ -43,9 +93,10 @@ export default function RootLayout({
     };
   })();
 
+
   return (
     <html lang="es" suppressHydrationWarning>
-      <head>
+       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -57,10 +108,32 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className={cn("min-h-screen bg-background font-body antialiased", inter.variable)}>
-        {children}
-        <Toaster />
-      </body>
+       <body className={cn("min-h-screen bg-background font-body antialiased", inter.variable)}>
+          <SidebarProvider>
+            <Sidebar side="left" variant="sidebar" collapsible="icon">
+              <SidebarHeader className="flex items-center justify-between p-2">
+                  <Button variant="ghost" className="h-11 w-11 p-0">
+                      <Wallet className="h-7 w-7 text-primary" />
+                  </Button>
+              </SidebarHeader>
+              <SidebarContent>
+                <Nav />
+              </SidebarContent>
+            </Sidebar>
+            <SidebarInset>
+              <header className="flex h-14 items-center gap-4 border-b bg-card px-4 lg:h-[60px] lg:px-6">
+                  <SidebarTrigger className="md:hidden" />
+                  <div className="flex-1">
+                      <h1 className="text-lg font-semibold md:text-2xl">
+                          Gestión de Pagos
+                      </h1>
+                  </div>
+              </header>
+              <main className="flex-1 p-4 md:p-6">{children}</main>
+            </SidebarInset>
+          </SidebarProvider>
+          <Toaster />
+        </body>
     </html>
   );
 }
