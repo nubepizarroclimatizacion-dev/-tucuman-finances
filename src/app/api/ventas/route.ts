@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAdminDb, isAdminDegraded } from "@/lib/firebase-admin";
 import { ymToId } from "@/lib/utils/ids";
-import { PresupuestoMensual } from "@/lib/schemas";
+import { FieldValue } from "firebase-admin/firestore";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,6 +17,19 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url);
     const limit = Number(searchParams.get("limit") || 12);
+    const ym = searchParams.get("ym");
+
+    if (ym) {
+      const ymId = ymToId(ym);
+      if (!/^\d{4}-\d{2}$/.test(ymId)) {
+        return NextResponse.json({ error: "Invalid yearMonth format. Use YYYY-MM." }, { status: 400 });
+      }
+      const doc = await db.collection("ventasMensuales").doc(ymId).get();
+      if (!doc.exists) {
+        return NextResponse.json({ ventas: 0 });
+      }
+      return NextResponse.json(doc.data());
+    }
 
     const snap = await db
       .collection("presupuestoMensual")
@@ -24,13 +37,11 @@ export async function GET(req: Request) {
       .limit(limit)
       .get();
 
-    const items = snap.docs.map(d => d.data() as PresupuestoMensual);
+    const items = snap.docs.map(d => d.data());
     return NextResponse.json({ ok: true, offline: false, items }, { headers: { "Cache-Control": "no-store" } });
   
   } catch (e: any) {
     console.error("[API /ventas GET] Error fetching sales summaries:", e);
-    // If a query fails for reasons other than initialization, we also report it as an offline/degraded state
-    // to the client, which is a safe fallback.
     return NextResponse.json({ 
         ok: true, 
         offline: true, 
@@ -45,30 +56,44 @@ export async function POST(req: Request) {
   try {
     const db = await getAdminDb();
     if (!db || isAdminDegraded()) {
-        // This indicates a server/credential failure, not a client error.
-        // Respond with 503 Service Unavailable to indicate the server is not ready.
         return NextResponse.json({ error: "El servidor no está disponible para procesar la solicitud." }, { status: 503 });
     }
     
     const body = await req.json();
-    const ymId = ymToId(body?.ym);
+    const ymId = ymToId(body?.yearMonth);
+     if (!/^\d{4}-\d{2}$/.test(ymId)) {
+      return NextResponse.json({ error: "Invalid yearMonth format. Use YYYY-MM." }, { status: 400 });
+    }
     const ventas = Number(body?.ventas || 0);
 
     if (!ventas || ventas <= 0) {
       return NextResponse.json({ error: "El monto de ventas debe ser un número positivo." }, { status: 400 });
     }
+    
+    const docRef = db.collection("ventasMensuales").doc(ymId);
+    const docSnap = await docRef.get();
 
-    const docRef = db.collection("presupuestoMensual").doc(ymId);
+    if (docSnap.exists) {
+        await docRef.update({
+            ventas,
+            updatedAt: FieldValue.serverTimestamp(),
+        });
+    } else {
+        await docRef.set({
+            ventas,
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+        });
+    }
 
-    // Set the data, merging it with any existing document to preserve other fields.
-    await docRef.set(
-      {
+    // Also update the `presupuestoMensual` collection for consistency with the existing hooks
+    const presupuestoRef = db.collection("presupuestoMensual").doc(ymId);
+    await presupuestoRef.set({
         yearMonth: ymId,
         ventas,
-        actualizadoAt: new Date(),
-      },
-      { merge: true }
-    );
+        actualizadoAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+
 
     return NextResponse.json({ ok: true, id: ymId });
   

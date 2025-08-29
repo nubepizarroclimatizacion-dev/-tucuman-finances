@@ -98,3 +98,5 @@ export function getResolvedProjectId(): string | null {
   if (!_initPromise) initializeAdmin();
   return _resolvedProjectId;
 }
+
+export const adminDb = getAdminDb;
