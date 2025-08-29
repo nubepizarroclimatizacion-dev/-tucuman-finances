@@ -14,29 +14,40 @@ function initializeAdmin() {
 
   _initPromise = (async () => {
     try {
-      const saKey = process.env.FIREBASE_SERVICE_ACCOUNT_BASE64 || process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON;
+      const saKey = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON || process.env.FIREBASE_SERVICE_ACCOUNT_BASE64;
+      const explicitProjectId = process.env.FIREBASE_PROJECT_ID || process.env.GCLOUD_PROJECT;
+      
+      let credential;
+      let projectId = explicitProjectId;
 
-      if (!saKey) {
-        console.warn("Firebase Admin SDK: Service account key (FIREBASE_SERVICE_ACCOUNT_BASE64 or GOOGLE_APPLICATION_CREDENTIALS_JSON) is not set. Entering degraded mode.");
+      if (saKey) {
+        const serviceAccount = JSON.parse(
+            saKey.startsWith('{') ? saKey : Buffer.from(saKey, 'base64').toString('ascii')
+        );
+        credential = cert(serviceAccount);
+        if (!projectId) {
+            projectId = serviceAccount.project_id;
+        }
+      } else {
+        // Use Application Default Credentials, which works in many GCP environments automatically.
+        credential = applicationDefault();
+      }
+      
+      if (!projectId) {
+         const config = process.env.FIREBASE_CONFIG ? JSON.parse(process.env.FIREBASE_CONFIG) : {};
+         projectId = config.projectId;
+      }
+      
+      if (!projectId) {
+        console.warn("Firebase Admin SDK: Project ID could not be resolved. Entering degraded mode.");
         _adminIsDegraded = true;
         return;
       }
-      
-      const serviceAccount = JSON.parse(Buffer.from(saKey, 'base64').toString('ascii'));
-      
-      _resolvedProjectId = serviceAccount.project_id || process.env.FIREBASE_PROJECT_ID || null;
 
-      if (!_resolvedProjectId) {
-         console.warn("Firebase Admin SDK: Project ID is missing in both service account and FIREBASE_PROJECT_ID env var. Entering degraded mode.");
-         _adminIsDegraded = true;
-         return;
-      }
+      _resolvedProjectId = projectId;
 
       if (getApps().length === 0) {
-        _app = initializeApp({
-          credential: cert(serviceAccount),
-          projectId: _resolvedProjectId,
-        });
+        _app = initializeApp({ credential, projectId });
       } else {
         _app = getApps()[0];
       }
@@ -48,11 +59,13 @@ function initializeAdmin() {
       console.log("Firebase Admin SDK initialized successfully.");
     } catch (error: any) {
       const message = String(error?.message || '');
+      // Catch common credential and connectivity errors
       if (
           message.includes('Could not refresh access token') || 
           message.includes('Getting metadata from plugin failed') ||
           message.includes('UNAVAILABLE') ||
-          message.includes('Failed to parse service account')
+          message.includes('Failed to parse service account') ||
+          message.includes('Error getting access token')
       ) {
         console.warn("Firebase Admin SDK failed to initialize due to credential/network issues. Entering degraded mode.", message);
         _adminIsDegraded = true;
@@ -61,7 +74,6 @@ function initializeAdmin() {
          console.error("An unexpected error occurred during Firebase Admin SDK initialization:", error);
          _adminIsDegraded = true;
          _db = null;
-         // Do not re-throw unexpected errors, just enter degraded mode.
       }
     }
   })();
@@ -83,8 +95,6 @@ export async function getAdminDb(): Promise<Firestore | null> {
  * initialization failures.
  */
 export function isAdminDegraded(): boolean {
-  // We need to trigger initialization to know if we are degraded.
-  // The promise ensures it only runs once.
   if (!_initPromise) initializeAdmin();
   return _adminIsDegraded;
 }
