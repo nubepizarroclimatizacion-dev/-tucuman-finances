@@ -21,35 +21,25 @@ function initializeAdmin() {
 
   _initPromise = (async () => {
     try {
-      // Step 1: Resolve credentials. We only use the Service Account from env vars.
-      const saKey = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON || process.env.FIREBASE_SERVICE_ACCOUNT_BASE64;
-      
-      // If no service account is found, enter degraded mode immediately.
-      if (!saKey) {
-        console.warn("Firebase Admin SDK: GOOGLE_APPLICATION_CREDENTIALS_JSON is not set. Entering degraded mode.");
-        _adminIsDegraded = true;
-        return;
-      }
-      
-      const serviceAccount = JSON.parse(
-          saKey.startsWith('{') ? saKey : Buffer.from(saKey, 'base64').toString('utf8')
-      );
-      const credential = cert(serviceAccount);
-      
-      // Step 2: Resolve Project ID.
-      const explicitProjectId = process.env.FIREBASE_PROJECT_ID || process.env.GCLOUD_PROJECT;
-      const projectId = serviceAccount.project_id || explicitProjectId;
+      // Step 1: Resolve credentials, preferring explicit SA over applicationDefault.
+      const saKeyJson = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON || process.env.FIREBASE_SERVICE_ACCOUNT_BASE64;
+      const credential = saKeyJson
+        ? cert(JSON.parse(saKeyJson.startsWith('{') ? saKeyJson : Buffer.from(saKeyJson, 'base64').toString('utf8')))
+        : applicationDefault();
 
-      if (!projectId) {
-        console.warn("Firebase Admin SDK: Project ID could not be resolved from SA or env. Entering degraded mode.");
-        _adminIsDegraded = true;
-        return;
+      // Step 2: Resolve Project ID from multiple sources.
+      const explicitProjectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || process.env.GCLOUD_PROJECT;
+      const configProjectId = process.env.FIREBASE_CONFIG ? JSON.parse(process.env.FIREBASE_CONFIG).projectId : null;
+      _resolvedProjectId = explicitProjectId || configProjectId;
+
+      if (!_resolvedProjectId) {
+         console.warn("Firebase Admin SDK: Could not resolve Project ID from env vars or FIREBASE_CONFIG. Trying to infer from credentials...");
+         // As a last resort, let SDK infer from credential if possible, but this is less reliable.
       }
-      _resolvedProjectId = projectId;
       
       // Step 3: Initialize the app if it doesn't exist.
       if (getApps().length === 0) {
-        _app = initializeApp({ credential, projectId });
+        _app = initializeApp({ credential, projectId: _resolvedProjectId || undefined });
       } else {
         _app = getApps()[0];
       }

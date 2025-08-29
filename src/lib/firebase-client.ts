@@ -30,8 +30,9 @@ type Defaults = {
 
 // This check ensures this code only runs in the browser.
 if (typeof window !== 'undefined') {
-  const DEFAULTS: Defaults = (document.getElementById('__FIREBASE_DEFAULTS__') as any)?.textContent
-    ? JSON.parse((document.getElementById('__FIREBASE_DEFAULTS__') as any).textContent)
+  const DEFAULTS_ELEMENT = document.getElementById('__FIREBASE_DEFAULTS__');
+  const DEFAULTS: Defaults = DEFAULTS_ELEMENT?.textContent
+    ? JSON.parse(DEFAULTS_ELEMENT.textContent)
     : {};
 
   const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || DEFAULTS.projectId;
@@ -58,7 +59,6 @@ if (typeof window !== 'undefined') {
     // Initialize Firestore with robust settings (v11.9.0+)
     // Using initializeFirestore is key for applying these settings.
     try {
-      db = getFirestore(app);
       // This is a re-initialization with new settings, which is okay.
       db = initializeFirestore(app, {
         experimentalForceLongPolling: true,
